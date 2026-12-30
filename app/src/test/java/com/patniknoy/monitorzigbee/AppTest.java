@@ -214,6 +214,112 @@ public class AppTest {
         assertEquals(0, cards.get(3).getTranslationX(), 0.5f); // It sprang back.
     }
 
+    private static void touch(View card, int action, float x, float y) {
+        long time = SystemClock.uptimeMillis();
+        android.view.MotionEvent event = android.view.MotionEvent.obtain(time, time, action, x, y, 0);
+        card.dispatchTouchEvent(event);
+        event.recycle();
+    }
+
+    /** Holds a card and moves it, without letting go. */
+    private static void carry(View card, float x, float dy) {
+        touch(card, android.view.MotionEvent.ACTION_DOWN, x, 100);
+        ShadowLooper.idleMainLooper(700, TimeUnit.MILLISECONDS);
+        touch(card, android.view.MotionEvent.ACTION_MOVE, x, 100 + dy / 2);
+        touch(card, android.view.MotionEvent.ACTION_MOVE, x, 100 + dy);
+        ShadowLooper.idleMainLooper(300, TimeUnit.MILLISECONDS);
+    }
+
+    private static List<Card> cardsOf(MainActivity activity) {
+        draw2(activity);
+        List<Card> cards = new ArrayList<>();
+        collect(activity.findViewById(android.R.id.content), cards);
+        return cards;
+    }
+
+    private static String names(MainActivity activity) {
+        StringBuilder names = new StringBuilder();
+        for (Card card : cardsOf(activity)) {
+            names.append(card.device.title()).append(", ");
+        }
+        return names.toString();
+    }
+
+    @Test
+    public void aHeldCardCanBeMoved() throws Exception {
+        MainActivity activity = filled();
+        Store store = new Store(activity);
+        String usual = names(activity);
+        List<Card> cards = cardsOf(activity);
+        int up = android.view.MotionEvent.ACTION_UP;
+        touch(cards.get(0), android.view.MotionEvent.ACTION_DOWN, 300, 100); // Not held.
+        touch(cards.get(0), android.view.MotionEvent.ACTION_MOVE, 300, 500);
+        ShadowLooper.idleMainLooper(700, TimeUnit.MILLISECONDS);
+        touch(cards.get(0), up, 300, 500);
+        assertEquals(0, cards.get(0).getTranslationY(), 0);
+        carry(cards.get(2), 600, 8); // Held on its switch, but not moved far.
+        touch(cards.get(2), up, 600, 108);
+        ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS);
+        assertEquals(0, cards.get(2).getTranslationY(), 0);
+        assertEquals(usual, names(activity));
+        assertFalse(store.hasOrder());
+
+        cards = cardsOf(activity);
+        View third = (View) cards.get(2).getParent();
+        carry(cards.get(2), 600, -third.getTop());
+        assertTrue(cards.get(0).getForeground() != null);
+        assertTrue(cards.get(1).getForeground() == null);
+        touch(cards.get(2), up, 600, 100 - third.getTop());
+        ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS);
+        assertTrue(names(activity), names(activity).startsWith("Dining room, Bedroom 1, Bedroom 2, Bathroom"));
+        checkCards(activity.findViewById(android.R.id.content));
+        assertTrue(store.hasOrder());
+        assertTrue(names(filled()).startsWith("Dining room, Bedroom 1")); // Also after opening it again.
+
+        SettingsActivity settings = Robolectric.buildActivity(SettingsActivity.class).setup().get();
+        View content = settings.findViewById(android.R.id.content);
+        draw(content, 720, 1416, "settings-moved");
+        ArrayList<View> found = new ArrayList<>();
+        content.findViewsWithText(found, "Put the cards back", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+        View reset = found.get(0);
+        View text = ((android.view.ViewGroup) reset.getParent()).getChildAt(0);
+        assertEquals(text.getTop() + text.getBaseline(), reset.getTop() + reset.getBaseline());
+        assertTrue(reset.getBottom() <= ((View) reset.getParent()).getHeight() + 2);
+        assertEquals(View.VISIBLE, reset.getVisibility());
+        reset.performClick();
+        assertEquals(View.INVISIBLE, reset.getVisibility());
+        assertFalse(store.hasOrder());
+        assertEquals(usual, names(filled()));
+
+        // Moving it back by hand is the usual order, too.
+        activity = filled();
+        cards = cardsOf(activity);
+        carry(cards.get(0), 300, 600);
+        touch(cards.get(0), up, 300, 700);
+        ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS);
+        assertTrue(store.hasOrder());
+        cards = cardsOf(activity);
+        Card back = null;
+        for (Card card : cards) {
+            back = card.device.title().equals("Bedroom 1") ? card : back;
+        }
+        int top = ((View) back.getParent()).getTop();
+        carry(back, 300, -top);
+        touch(back, up, 300, 100 - top);
+        ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS);
+        assertEquals(usual, names(activity));
+        assertFalse(store.hasOrder());
+
+        store.setMoves(false);
+        try {
+            cards = cardsOf(filled());
+            carry(cards.get(0), 300, 600);
+            assertEquals(0, cards.get(0).getTranslationY(), 0);
+        } finally {
+            store.setMoves(true);
+        }
+    }
+
     private static void swipe(View card, int dx, int dy) {
         long time = SystemClock.uptimeMillis();
         for (int i = 0; i <= 11; i++) {
@@ -263,7 +369,9 @@ public class AppTest {
                 assertEquals(where + " right", card.getWidth() - side, left(last, card) + last.getWidth());
                 for (int j = 0; j < row.getChildCount(); j++) {
                     View view = row.getChildAt(j);
-                    if (view.getHeight() > 1) {
+                    if (i == 0) { // The name and Details start at the top.
+                        assertTrue(where + " top", view.getHeight() <= 1 || view.getTop() <= 4);
+                    } else if (view.getHeight() > 1) {
                         assertEquals(where + " level", row.getHeight() / 2f,
                                 (view.getTop() + view.getBottom()) / 2f, 1.5f);
                         assertTrue(where + " fits", view.getTop() >= 0 && view.getBottom() <= row.getHeight());
@@ -277,6 +385,19 @@ public class AppTest {
             android.view.ViewGroup row = (android.view.ViewGroup) card.getParent();
             assertEquals(row.getHeight() - row.getPaddingTop(), card.getHeight());
         }
+    }
+
+    /** The cards end where the display ends: no empty room below them. */
+    private static void checkFull(MainActivity activity, int height) {
+        View content = activity.findViewById(android.R.id.content);
+        List<Card> cards = new ArrayList<>();
+        collect(content, cards);
+        View card = cards.get(5);
+        int bottom = card.getHeight();
+        for (View v = card; v != content; v = (View) v.getParent()) {
+            bottom += v.getTop();
+        }
+        assertEquals(height, bottom, 2);
     }
 
     private static void collect(View view, List<Card> cards) {
@@ -366,17 +487,41 @@ public class AppTest {
     }
 
     @Test
+    public void cardsCanStaySmall() throws Exception {
+        Store store = new Store(RuntimeEnvironment.getApplication());
+        store.setFits(false);
+        try {
+            MainActivity activity = filled();
+            draw(activity.findViewById(android.R.id.content), 720, 1700, "small");
+            checkCards(activity.findViewById(android.R.id.content));
+            List<Card> cards = new ArrayList<>();
+            collect(activity.findViewById(android.R.id.content), cards);
+            int small = cards.get(0).getHeight();
+            store.setFits(true);
+            activity = filled();
+            draw(activity.findViewById(android.R.id.content), 720, 1700, "after");
+            cards.clear();
+            collect(activity.findViewById(android.R.id.content), cards);
+            assertTrue(cards.get(0).getHeight() > small);
+        } finally {
+            store.setFits(true);
+        }
+    }
+
+    @Test
     public void drawsTheCards() throws Exception {
         MainActivity activity = filled();
         draw(activity.findViewById(android.R.id.content), 720, 1560, "portrait");
+        checkFull(activity, 1560);
         checkCards(activity.findViewById(android.R.id.content));
     }
 
     @Test
-    @Config(qualifiers = "w780dp-h360dp-land-xhdpi")
-    public void drawsTwoColumnsInLandscape() throws Exception {
+    @Config(qualifiers = "w800dp-h1200dp-port-xhdpi")
+    public void drawsTwoColumnsOnATablet() throws Exception {
         MainActivity activity = filled();
-        draw(activity.findViewById(android.R.id.content), 1560, 900, "landscape");
+        draw(activity.findViewById(android.R.id.content), 1600, 2400, "tablet");
+        checkFull(activity, 2400);
         checkCards(activity.findViewById(android.R.id.content));
     }
 
@@ -453,6 +598,21 @@ public class AppTest {
         activity.tick(SystemClock.elapsedRealtime());
         draw(page, 1080, 2340, "readme-signal");
         settingsPicture("readme-settings", false);
+        MainActivity moving = filled();
+        page = moving.findViewById(android.R.id.content);
+        draw(page, 1080, 2340, "readme-cards-moving");
+        cards.clear();
+        collect(page, cards);
+        carry(cards.get(4), 500, -220);
+        draw(page, 1080, 2340, "readme-cards-moving");
+        touch(cards.get(4), android.view.MotionEvent.ACTION_UP, 500, -120);
+        ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS);
+        settingsPicture("readme-settings-moved", false);
+        new Store(moving).forgetOrder();
+        Store fit = new Store(RuntimeEnvironment.getApplication());
+        fit.setFits(false);
+        draw(filled().findViewById(android.R.id.content), 1080, 2340, "readme-cards-small");
+        fit.setFits(true);
         settingsPicture("readme-settings-locked", true);
         Store store = new Store(RuntimeEnvironment.getApplication());
         store.setLanguage(T.INDONESIAN);
@@ -463,13 +623,6 @@ public class AppTest {
             store.setLanguage(T.SYSTEM);
             T.load(store);
         }
-    }
-
-    @Test
-    @Config(qualifiers = "w780dp-h360dp-land-xxhdpi")
-    public void landscapeForTheReadme() throws Exception {
-        MainActivity activity = filled();
-        draw(activity.findViewById(android.R.id.content), 2340, 1150, "readme-landscape");
     }
 
     private static void bypass(MainActivity activity, String mode, long left) {
@@ -512,6 +665,42 @@ public class AppTest {
             draw(activity.findViewById(android.R.id.content), 720, 1560, "after");
         } catch (Exception e) {
             throw new AssertionError(e);
+        }
+    }
+
+    @Test
+    public void aTapOnTheAddressShowsTheName() {
+        MainActivity activity = filled();
+        Store store = new Store(activity);
+        store.setHostname("bad name;");
+        assertNull(store.hostname());
+        store.setHostname("pi-at-home");
+        View page = activity.findViewById(android.R.id.content);
+        ArrayList<View> found = new ArrayList<>();
+        page.findViewsWithText(found, "Connected to ", View.FIND_VIEWS_WITH_TEXT);
+        android.widget.TextView status = (android.widget.TextView) found.get(0);
+        status.performClick();
+        assertEquals("Connected to pi-at-home", status.getText().toString());
+        status.performClick();
+        assertEquals("Connected to " + store.address(), status.getText().toString());
+        activity.onProblem("The connection was lost", false);
+        status.performClick();
+        assertEquals("The connection was lost", status.getText().toString());
+        store.prefs.edit().remove("hostname").commit();
+    }
+
+    /** Between the bars of a phone of 360 x 780 dp, everything fits without scrolling. */
+    @Test
+    public void settingsFitTheDisplay() throws Exception {
+        for (String language : new String[] {T.ENGLISH, T.INDONESIAN}) {
+            Store store = new Store(RuntimeEnvironment.getApplication());
+            store.setLanguage(language);
+            SettingsActivity activity = Robolectric.buildActivity(SettingsActivity.class).setup().get();
+            android.view.ViewGroup content = activity.findViewById(android.R.id.content);
+            draw(content, 720, 1416, "settings-fit-" + language);
+            assertEquals(1416, ((android.view.ViewGroup) content.getChildAt(0)).getChildAt(0).getHeight());
+            store.setLanguage(T.SYSTEM);
+            T.load(store);
         }
     }
 
@@ -563,6 +752,7 @@ public class AppTest {
         new Ssh(store).signIn(secret); // Again: the key is already there.
         assertTrue(store.isReady());
         assertFalse(store.prefs.getAll().toString().contains(secret));
+        assertEquals(java.net.InetAddress.getLocalHost().getHostName().split("\\.")[0], store.hostname());
 
         List<String> got = new CopyOnWriteArrayList<>();
         Link link = new Link(store, new Link.Listener() {

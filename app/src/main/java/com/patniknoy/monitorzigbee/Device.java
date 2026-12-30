@@ -7,6 +7,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
@@ -31,6 +32,10 @@ class Device {
     /** The motor socket, and above how many amperes the motor runs. */
     private static final String MOTOR = "pumpsocket";
     private static final double MOTOR_AMPERE = 1.0;
+
+    /** The order of the cards before the user moves one. */
+    static final Comparator<Device> USUAL = (a, b) -> a.rank() != b.rank() ? a.rank() - b.rank()
+            : a.name.compareToIgnoreCase(b.name);
 
     final String name;
     final String model;
@@ -72,8 +77,7 @@ class Device {
                 devices.add(device);
             }
         }
-        devices.sort((a, b) -> a.rank() != b.rank() ? a.rank() - b.rank()
-                : a.name.compareToIgnoreCase(b.name));
+        devices.sort(USUAL);
         return devices;
     }
 

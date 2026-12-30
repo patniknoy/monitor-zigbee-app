@@ -4,6 +4,13 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.util.Base64;
 
+import org.json.JSONArray;
+import org.json.JSONException;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
 /** Everything the app remembers. */
 class Store {
 
@@ -36,7 +43,7 @@ class Store {
             edit.putBoolean("ready", false).remove("password");
         }
         if (!address.equals(address())) {
-            edit.remove("hostKey").remove("bypassKey"); // Another Pi, so another identity.
+            edit.remove("hostKey").remove("bypassKey").remove("hostname"); // Another Pi, so another identity.
         }
         edit.putString("address", address).putString("user", user).putString("base", base).apply();
     }
@@ -50,6 +57,15 @@ class Store {
         prefs.edit().putBoolean("locked", locked).apply();
     }
 
+    /** True if the cards share the whole display. */
+    boolean fits() {
+        return prefs.getBoolean("fits", true);
+    }
+
+    void setFits(boolean fits) {
+        prefs.edit().putBoolean("fits", fits).apply();
+    }
+
     /** The signal and the last update on the cards. They are always in Details. */
     boolean showsMore() {
         return prefs.getBoolean("showsMore", false);
@@ -59,6 +75,57 @@ class Store {
         prefs.edit().putBoolean("showsMore", shows).apply();
     }
 
+    /** Holding a card lifts it, to move it to another place. */
+    boolean moves() {
+        return prefs.getBoolean("moves", true);
+    }
+
+    void setMoves(boolean moves) {
+        prefs.edit().putBoolean("moves", moves).apply();
+    }
+
+    /** True if the user moved a card. */
+    boolean hasOrder() {
+        return prefs.contains("order");
+    }
+
+    void forgetOrder() {
+        prefs.edit().remove("order").apply();
+    }
+
+    /** Remembers the order of these cards, unless it is the usual one. */
+    void setOrder(List<Device> devices) {
+        List<Device> usual = new ArrayList<>(devices);
+        usual.sort(Device.USUAL);
+        if (usual.equals(devices)) {
+            forgetOrder();
+            return;
+        }
+        JSONArray names = new JSONArray();
+        for (Device device : devices) {
+            names.put(device.name);
+        }
+        prefs.edit().putString("order", names.toString()).apply();
+    }
+
+    /** In the order of the user. New devices come at the end. */
+    List<Device> sorted(List<Device> devices) {
+        List<Device> sorted = new ArrayList<>(devices);
+        sorted.sort(Device.USUAL);
+        List<String> names = new ArrayList<>();
+        try {
+            JSONArray order = new JSONArray(prefs.getString("order", "[]"));
+            for (int i = 0; i < order.length(); i++) {
+                names.add(order.getString(i));
+            }
+        } catch (JSONException e) {
+            return sorted;
+        }
+        sorted.sort(Comparator.comparingInt(device ->
+                names.contains(device.name) ? names.indexOf(device.name) : names.size()));
+        return sorted;
+    }
+
     /** One of the choices in T. */
     String language() {
         return prefs.getString("language", T.SYSTEM);
@@ -66,6 +133,17 @@ class Store {
 
     void setLanguage(String language) {
         prefs.edit().putString("language", language).apply();
+    }
+
+    /** The name of the Pi, or null if it is not known yet. */
+    String hostname() {
+        return prefs.getString("hostname", null);
+    }
+
+    void setHostname(String name) {
+        if (name.matches("[A-Za-z0-9][A-Za-z0-9_-]{0,62}")) {
+            prefs.edit().putString("hostname", name).apply();
+        }
     }
 
     /** The address without the port. */

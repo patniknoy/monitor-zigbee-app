@@ -2,6 +2,20 @@
 
 The newest version is on top. The app and the release take their version from here.
 
+## 1.0.4
+
+- The cards now fill the whole display, with no empty room at the bottom. If they do not fit, the screen scrolls.
+- New in Settings: Fit cards to the screen. It is on. When it is off, the cards are only as high as needed.
+- New: hold a card for half a second and move it to another place. The app remembers the order. New in Settings: Hold a card to move it. It is on.
+- After a move, a round arrow stands behind that setting. Tap it to put the cards back in the usual order.
+- The app now always stays in portrait, also when you turn the phone.
+- Taller and wider switches.
+- The settings icon is bigger and stands right after the address.
+- New: tap the address to see the name of the Pi, and again to see the address. The app asks the name when it signs in with the password, or else asks the router.
+- The Details box is smaller and further away from the switch below it.
+- Settings now fits on one screen of most phones, with shorter texts and the build text in the center. Ping stands beside the address, the user beside the topic, and Lock beside Save and connect. On a small phone it scrolls.
+- All texts in Settings now have the same letters.
+
 ## 1.0.3
 
 - New: the card of the bathroom also says in words what the colors mean: "Swipe for bypass", "Wait 42 seconds" or "Swipe to turn OFF".

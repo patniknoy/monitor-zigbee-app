@@ -56,6 +56,7 @@ class Ssh {
             Session session = connect(password);
             try {
                 addKey(session);
+                askName(session);
             } finally {
                 session.disconnect();
             }
@@ -116,6 +117,24 @@ class Ssh {
         }
         if (exec.getExitStatus() != 0) {
             throw new Problem(t("The password is right, but the key could not be saved on the Pi", "Kata sandi benar, tetapi kunci tidak bisa disimpan di Pi"), true, false, false);
+        }
+    }
+
+    /** The key cannot run commands, so the name is asked while signing in with the password. */
+    private void askName(Session session) {
+        try {
+            ChannelExec exec = (ChannelExec) session.openChannel("exec");
+            exec.setCommand("hostname");
+            InputStream in = exec.getInputStream();
+            exec.connect(TIMEOUT);
+            ByteArrayOutputStream name = new ByteArrayOutputStream();
+            for (int next = in.read(); next >= 0 && name.size() < 100; next = in.read()) {
+                name.write(next);
+            }
+            exec.disconnect();
+            store.setHostname(name.toString("UTF-8").trim().split("\\.")[0]);
+        } catch (JSchException | IOException e) {
+            // Only the name is missing.
         }
     }
 

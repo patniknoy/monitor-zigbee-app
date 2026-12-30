@@ -32,7 +32,7 @@ def find(text, tries=20):
         for node in now:
             if text in words(node):
                 return node
-        if any("|IP address" in words(n) or "|Alamat IP" in words(n) or "base topic" in words(n) or "DTA build" in words(n) for n in now):
+        if any("|IP address" in words(n) or "|Alamat IP" in words(n) or "Zigbee2MQTT topic" in words(n) or "DTA build" in words(n) for n in now):
             # Settings may be longer than the screen: look lower, then higher.
             adb("shell", "input", "swipe", "20", "1300", "20", "500" if turn % 6 < 3 else "2000", "300")
         time.sleep(1)
@@ -117,17 +117,52 @@ check("the cards are open", front() == "MainActivity")
 shot("connected")
 DP = int(re.findall(r"\d+", adb("shell", "wm", "density"))[-1]) / 160
 WIDE = int(re.findall(r"\d+", adb("shell", "wm", "size"))[-2]) / DP
-ROW, FIRST = 82, 67  # The height of a card without a meter, and where the first one starts.
+
+
+def places(number):
+    """Where the title and the switches of a card are, in dp. Read from a picture of the screen."""
+    raw = subprocess.run(["adb", "exec-out", "screencap"], capture_output=True).stdout
+    w, h = int.from_bytes(raw[:4], "little"), int.from_bytes(raw[4:8], "little")
+    start = len(raw) - w * h * 4
+
+    def at(x, y):
+        k = start + (y * w + x) * 4
+        return tuple(raw[k:k + 3])
+
+    gray = [y for y in range(h) if at(5, y) == (128, 128, 128)]
+    tops = [y for y in gray if y - 1 not in gray]
+    top = tops[number]
+    end = tops[number + 1] if number + 1 < len(tops) else h
+    x = round((WIDE - 48) * DP)
+    switch = [y for y in range(top, end) if at(x, y) in ((0, 200, 56), (74, 80, 84))]
+    middle = (switch[0] + switch[-1]) / 2 / DP
+    return top / DP + 21, middle
+
+
+def open_settings():
+    """The icon stands after the text, so look for it in a picture of the screen."""
+    raw = subprocess.run(["adb", "exec-out", "screencap"], capture_output=True).stdout
+    w, h = int.from_bytes(raw[:4], "little"), int.from_bytes(raw[4:8], "little")
+    start = len(raw) - w * h * 4
+    found = [x for y in range(round(37 * DP), round(57 * DP)) for x in range(w)
+             if tuple(raw[start + (y * w + x) * 4:start + (y * w + x) * 4 + 3]) == (241, 243, 244)]
+    tap_at((min(found) + max(found)) / 2 / DP, 47)
+
+
+
+tap_at(60, 47)  # The address: it shows the name.
+shot("hostname")
+tap_at(60, 47)
 before = sent().count("set Dining room")
-tap_at(WIDE - 48, FIRST + 2 * ROW + 55)
+tap_at(WIDE - 48, places(2)[1])
 check("Dining room switches", sent().count("set Dining room") == before + 1)
-tap_at(WIDE - 48, FIRST + 3 * ROW + 55)
+tap_at(WIDE - 48, places(3)[1])
 check("Bathroom right switches", 'set Bathroom {"state_right":"ON"}' in sent())
 shot("switched")
 
 
 def swipe_bathroom():
-    y = str(round((FIRST + 3 * ROW + 20) * DP))
+    y = str(round(places(3)[0] * DP))
     adb("shell", "input", "swipe", str(round(80 * DP)), y, str(round(260 * DP)), y, "300")
     time.sleep(4)
 
@@ -143,19 +178,46 @@ shot("green")
 swipe_bathroom()
 check("after a minute a swipe stops the bypass", sent().count("button3 True") == 2)
 shot("bypassoff")
-tap_at(92, FIRST + ROW + 55)
+tap_at(92, places(1)[1])
 check("Bedroom 2 left is asked", 'set Bedroom 2 {"state_left":"OFF"}' in sent())
 time.sleep(4)
 shot("noanswer")
 time.sleep(5)
 shot("problem-phone")
-tap_at(WIDE - 47, FIRST + 21)
+tap_at(WIDE - 47, places(0)[0])
 shot("details")
 adb("shell", "input", "keyevent", "KEYCODE_BACK")
 time.sleep(1)
 
-tap_at(WIDE - 24, 44)
+def drag(card, to):
+    """Holds a card on its switch and moves it."""
+    x = str(round((WIDE - 48) * DP))
+    adb("shell", "input", "draganddrop", x, str(round(places(card)[1] * DP)), x, str(round(places(to)[1] * DP)), "1500")
+    time.sleep(3)
+
+
+adb("shell", "settings", "put", "system", "accelerometer_rotation", "0")
+adb("shell", "settings", "put", "system", "user_rotation", "1")
+time.sleep(4)
+picture = subprocess.run(["adb", "exec-out", "screencap"], capture_output=True).stdout
+check("stays in portrait when the phone is turned",
+      int.from_bytes(picture[:4], "little") < int.from_bytes(picture[4:8], "little"))
+adb("shell", "settings", "put", "system", "user_rotation", "0")
+time.sleep(4)
+
+before = sent().count("set Dining room")
+drag(2, 0)
+shot("moved")
+check("holding a switch does not switch", sent().count("set Dining room") == before)
+tap_at(WIDE - 48, places(0)[1])
+check("Dining room is now the first card", sent().count("set Dining room") == before + 1)
+time.sleep(3)
+
+open_settings()
 check("Settings open", front() == "SettingsActivity")
+find("|Put the cards back")
+tap("|Put the cards back")
+check("the reset icon is gone", not any("Put the cards back" in words(n) for n in nodes()))
 tap("Lock|")
 find("Unlock|")
 check("locked: the address cannot be changed", find("|IP address").get("enabled") == "false")
@@ -170,9 +232,9 @@ adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
 time.sleep(10)
 shot("afterrestart")
 before = sent().count("set Dining room")
-tap_at(WIDE - 48, FIRST + 2 * ROW + 55)
+tap_at(WIDE - 48, places(2)[1])
 check("connects by itself after the Pi forgot the key", sent().count("set Dining room") == before + 1)
-tap_at(WIDE - 24, 44)
+open_settings()
 tap("Unlock|")
 find("Lock|")
 tap("Language: Same as the phone")

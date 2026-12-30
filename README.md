@@ -2,7 +2,7 @@
 
 Shows and switches your Zigbee devices from an Android phone. It works with Zigbee2MQTT on a Raspberry Pi.
 
-Version **1.0.3** (30 December 2026) · [Change log](CHANGELOG.md) · [MIT License](LICENSE)
+Version **1.0.4** (31 December 2026) · [Change log](CHANGELOG.md) · [MIT License](LICENSE)
 
 <p align="center">
 <img src="docs/cards.png" width="24%" alt="The cards, with the light on">
@@ -19,11 +19,13 @@ Version **1.0.3** (30 December 2026) · [Change log](CHANGELOG.md) · [MIT Licen
 </p>
 
 <p align="center">
-<img src="docs/landscape.png" width="72%" alt="Landscape, with two columns">
+<img src="docs/cards-moving.png" width="24%" alt="Moving a card">
+<img src="docs/cards-small.png" width="24%" alt="Cards only as high as needed">
 </p>
 
 <p align="center">
 <img src="docs/settings.png" width="24%" alt="Settings">
+<img src="docs/settings-moved.png" width="24%" alt="Settings after moving a card">
 <img src="docs/settings-locked.png" width="24%" alt="Settings while locked">
 <img src="docs/settings-indonesian.png" width="24%" alt="Settings in Indonesian">
 </p>
@@ -40,7 +42,7 @@ Monitor Zigbee is a small Android app with one card for each Zigbee switch and s
 |---|---|
 | Works with | Zigbee2MQTT and Mosquitto on a Raspberry Pi, through SSH |
 | Phone | Android 8.0 or newer, on the home Wi-Fi |
-| Screen | Portrait with one column, landscape with two |
+| Screen | Always in portrait, also when you turn the phone. The cards fill the display, in the order you like. |
 | Size | About 200 KB |
 | Permission | Network only |
 | Language | Indonesia, English, or the same as the phone |
@@ -97,11 +99,14 @@ A static IP address for the Pi is best, because the app remembers it.
 <img src="docs/no-answer.png" width="300" alt="A device that does not answer">
 <img src="docs/signal.png" width="300" alt="Cards with the signal and the last update">
 <img src="docs/details.png" width="300" alt="Details of a device">
+<img src="docs/cards-moving.png" width="300" alt="Moving a card">
+<img src="docs/cards-small.png" width="300" alt="Cards only as high as needed">
 
-*A device that does not answer, the cards with signal and last update, and Details.*
+*A device that does not answer, the cards with signal and last update, Details, moving a card, and small cards.*
 
 | On the card | Meaning |
 |---|---|
+| Connected to 192.168.1.10 | Above the cards. Tap it to see the name of the Pi, and again for the address. |
 | Left, Right, Switch | Tap to turn on or off. It changes after the device answers. Without an answer in 6 seconds it goes back. |
 | No status yet | The device and Mosquitto said nothing yet |
 | No answer. Heard 4 min ago | In red: the device did not answer the last press. The signal is shown too, until it answers again. |
@@ -111,7 +116,7 @@ A static IP address for the Pi is best, because the app remembers it.
 | Motor running | Only Pump socket, above 1 A |
 | Countdown 0:10:00 | The timer inside a socket, while it runs. "Countdown below" means that the status is old, so there is less time left. |
 
-**Signal and last update** are in Details. They help when a device does not react. With **Show signal and last update on the cards** in Settings they are on the cards too.
+**Signal and last update** are in Details. They help when a device does not react. With **Show signal and last update** in Settings they are on the cards too.
 
 | Text | Meaning |
 |---|---|
@@ -119,9 +124,11 @@ A static IP address for the Pi is best, because the app remembers it.
 | Heard 2 min ago | When the device last said something, while the app was open |
 | Last saved status | Mosquitto had this status. The device said nothing yet since the app opened. |
 
+**To move a card,** hold it for half a second, anywhere on the card, until it gets a white border. Then move it. The green frame shows whose place it takes. Holding a switch this way does not turn it on or off. The app remembers the order, and new devices come at the end. **To put all cards back,** tap the round arrow behind **Hold a card to move it** in Settings. It is only there after a move.
+
 The app counts no running times, because it is not always open. Between two answers it only moves the seconds of a countdown.
 
-New devices with a switch get a card by themselves. The phone in landscape shows two columns.
+New devices with a switch get a card by themselves. The app stays in portrait. A tablet shows two columns. The cards share the whole display, and scroll if there are too many. Turn off **Fit cards to the screen** in Settings if you like them small.
 
 ## Light with a timer and bypass
 
@@ -150,10 +157,11 @@ The 45 minutes and the first minute are also at the top of `Bypass.java`, becaus
 ## Settings
 
 <img src="docs/settings.png" width="300" alt="Settings">
+<img src="docs/settings-moved.png" width="300" alt="Settings after moving a card">
 <img src="docs/settings-locked.png" width="300" alt="Settings while locked">
 <img src="docs/settings-indonesian.png" width="300" alt="Settings in Indonesian">
 
-*Settings, the same while locked, and in Indonesian.*
+*Settings, after moving a card (with the round arrow), while locked, and in Indonesian.*
 
 | Setting | What it is |
 |---|---|
@@ -163,14 +171,17 @@ The 45 minutes and the first minute are also at the top of `Bypass.java`, becaus
 | Password of this user | The password of that user on the Pi. **Not** the bypass key. |
 | Show password and key | Shows what you type |
 | Keep password on this phone | On by default. Encrypted. The app then signs in again by itself after a write-protected Pi restarts. |
-| Zigbee2MQTT base topic | Normally `zigbee2mqtt` |
+| Zigbee2MQTT topic | The base topic, normally `zigbee2mqtt` |
 | Bypass key | The key that Node-RED on the Pi expects. Only for the swipe. |
 | Save and connect | Saves, connects, and says if the bypass key is right |
-| Lock, Unlock | While locked, nothing above can be changed. The switches keep working. |
-| Show signal and last update on the cards | Off by default |
+| Lock, Unlock | While locked, the address, user, topic, password and key cannot be changed. The switches keep working. |
+| Fit cards to the screen | On by default: the cards share the whole display. Off: they are only as high as needed. |
+| Hold a card to move it | On by default. Off: the cards stay where they are. |
+| Round arrow | Only after moving a card: puts the cards back in the usual order. |
+| Show signal and last update | On the cards. Off by default, because they are always in Details. |
 | Language | Same as the phone, English or Indonesia |
 
-At the bottom is the version, such as "DTA build 1.0.3 Wednesday, 30 December 2026".
+At the bottom is the version, such as "DTA build 1.0.4 Thursday, 31 December 2026".
 
 ## If it does not connect
 
@@ -208,7 +219,7 @@ Plain Java in `app/src/main/java/com/patniknoy/monitorzigbee`. The only library 
 |---|---|
 | `MainActivity` | The screen with the cards |
 | `Card`, `SwitchView` | One card, and a switch |
-| `Device` | Reads what Zigbee2MQTT says. **Your own names** are at the top: the order of the cards, the light with the timer, and the motor. |
+| `Device` | Reads what Zigbee2MQTT says. **Your own names** are at the top: the usual order of the cards, the light with the timer, and the motor. |
 | `Link` | Stays connected |
 | `Ssh`, `Mqtt` | The tunnel to the Pi, and the language of Mosquitto |
 | `SettingsActivity`, `Store`, `Vault` | Settings, what is saved, and the encryption of the password |

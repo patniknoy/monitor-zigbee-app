@@ -28,6 +28,15 @@ class Card extends LinearLayout {
 
         /** The card with the timer was swiped. */
         void onSwipe();
+
+        /** The card was held. False if it cannot be moved now. */
+        boolean onLift(Card card);
+
+        /** How far the finger went since it came down, and where it is on the screen. */
+        void onDrag(Card card, float dx, float dy, float fingerY);
+
+        /** The finger let go, or the move was stopped. */
+        void onDrop(Card card, boolean stopped);
     }
 
     private static final int GRAY = 0xFF9AA0A6;
@@ -63,6 +72,11 @@ class Card extends LinearLayout {
     private float downY;
     private boolean swipes;
     private boolean showsMore;
+    private boolean movable;
+    private boolean lifted;
+    private boolean ended; // Nothing more until the next press.
+    private int color = 0xFF000000;
+    private final Runnable hold = this::lift;
     private String swipeText; // While the finger is far enough.
 
     Card(Context context, Device device, Listener listener) {
@@ -75,6 +89,9 @@ class Card extends LinearLayout {
         setPadding(px(12), px(6), px(12), px(5));
 
         LinearLayout top = row();
+        top.setGravity(Gravity.TOP); // Details stays away from the switch below it.
+        top.setMinimumHeight(px(28));
+        top.setBaselineAligned(false); // Or the box moves down to the letters of the name.
         TextView title = text(20, Typeface.BOLD, texts);
         title.setText(device.title());
         title.setMaxLines(1);
@@ -85,16 +102,17 @@ class Card extends LinearLayout {
             motor.setImageResource(R.drawable.ic_motor);
             LayoutParams place = new LayoutParams(px(32), px(24));
             place.leftMargin = px(8);
+            place.topMargin = px(2);
             top.addView(motor, place);
         }
         top.addView(new View(context), new LayoutParams(0, 1, 1));
-        details = text(14, Typeface.NORMAL, texts);
+        details = text(13, Typeface.NORMAL, texts);
         details.setText(t("Details", "Rincian"));
         details.setGravity(Gravity.CENTER);
-        details.setPadding(px(14), 0, px(14), 0);
+        details.setPadding(px(9), 0, px(9), 0);
         details.setOnClickListener(v -> listener.onDetails(device));
         Bounce.on(details);
-        top.addView(details, new LayoutParams(LayoutParams.WRAP_CONTENT, px(30)));
+        top.addView(details, new LayoutParams(LayoutParams.WRAP_CONTENT, px(24)));
 
         LinearLayout line = null;
         int count = device.switches.size();
@@ -145,7 +163,8 @@ class Card extends LinearLayout {
     private LinearLayout row() {
         LinearLayout row = new LinearLayout(getContext());
         row.setGravity(Gravity.CENTER_VERTICAL);
-        addView(row, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        // The lines share the room of a card that is higher than needed.
+        addView(row, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, 1));
         return row;
     }
 
@@ -169,15 +188,15 @@ class Card extends LinearLayout {
         return new TextView[] {left, right};
     }
 
-    /** Takes over from the switches and the scrolling when the finger goes sideways. */
+    /** Takes over from the switches and the scrolling when the finger goes sideways, or holds the card. */
     @Override
     public boolean onInterceptTouchEvent(MotionEvent event) {
-        return device.timed() != null && follow(event);
+        return (device.timed() != null || movable) && follow(event);
     }
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
-        if (device.timed() == null) {
+        if (device.timed() == null && !movable) {
             return super.onTouchEvent(event);
         }
         follow(event);
@@ -192,9 +211,32 @@ class Card extends LinearLayout {
                 downX = event.getRawX();
                 downY = event.getRawY();
                 swipes = false;
+                ended = false;
+                removeCallbacks(hold);
+                if (movable) {
+                    postDelayed(hold, ViewConfiguration.getLongPressTimeout());
+                }
+                break;
+            case MotionEvent.ACTION_POINTER_DOWN:
+                removeCallbacks(hold); // Two fingers do not hold a card.
+                break;
+            case MotionEvent.ACTION_POINTER_UP:
+                if (lifted && event.getActionIndex() == 0) { // The other finger is somewhere else.
+                    drop(true);
+                    return true;
+                }
                 break;
             case MotionEvent.ACTION_MOVE:
-                if (!swipes && Math.abs(dx) > slop && Math.abs(dx) > 1.5f * Math.abs(dy)) {
+                if (lifted) {
+                    listener.onDrag(this, dx, dy, event.getRawY());
+                }
+                if (lifted || ended) {
+                    return true;
+                }
+                if (Math.abs(dx) > slop || Math.abs(dy) > slop) {
+                    removeCallbacks(hold);
+                }
+                if (!swipes && device.timed() != null && Math.abs(dx) > slop && Math.abs(dx) > 1.5f * Math.abs(dy)) {
                     swipes = true;
                     getParent().requestDisallowInterceptTouchEvent(true);
                 }
@@ -206,6 +248,13 @@ class Card extends LinearLayout {
                 break;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
+                removeCallbacks(hold);
+                if (lifted) {
+                    drop(event.getActionMasked() == MotionEvent.ACTION_CANCEL);
+                }
+                if (ended) {
+                    return true; // Not a tap on the switch.
+                }
                 if (swipes) {
                     swipes = false;
                     swipeText = null;
@@ -220,6 +269,51 @@ class Card extends LinearLayout {
             default:
         }
         return swipes;
+    }
+
+    void setMovable(boolean movable) {
+        this.movable = movable;
+    }
+
+    private void lift() {
+        if (!swipes && listener.onLift(this)) {
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            getParent().requestDisallowInterceptTouchEvent(true); // No scrolling.
+            setLifted(true);
+        }
+    }
+
+    private void drop(boolean stopped) {
+        setLifted(false);
+        ended = true;
+        listener.onDrop(this, stopped);
+    }
+
+    /** A lifted card is a little smaller, with a white border. */
+    private void setLifted(boolean lifted) {
+        this.lifted = lifted;
+        setTranslationZ(lifted ? px(12) : 0);
+        animate().scaleX(lifted ? 0.95f : 1).scaleY(lifted ? 0.95f : 1).setDuration(150).setInterpolator(null);
+        paintBack();
+    }
+
+    /** The green frame around the card whose place the lifted one takes. */
+    void setTarget(boolean target) {
+        GradientDrawable frame = new GradientDrawable();
+        frame.setStroke(px(4), SwitchView.GREEN);
+        setForeground(target ? frame : null);
+    }
+
+    private void paintBack() {
+        if (!lifted) {
+            setBackgroundColor(color);
+            return;
+        }
+        GradientDrawable back = new GradientDrawable();
+        back.setColor(color == 0xFF000000 ? 0xFF0C0E10 : color);
+        back.setCornerRadius(px(8));
+        back.setStroke(px(2), WHITE);
+        setBackground(back);
     }
 
     private static void set(TextView view, String text) {
@@ -237,8 +331,9 @@ class Card extends LinearLayout {
         Device.Switch timed = device.timed();
         Boolean timedOn = timed == null ? null : device.isOn(timed);
         boolean white = Boolean.TRUE.equals(timedOn); // Or another light color.
-        setBackgroundColor(!white ? 0xFF000000 : bypass == null || !bypass.isOn(now) ? WHITE
-                : bypass.waitLeft(now) > 0 ? ORANGE : LIGHT_GREEN);
+        color = !white ? 0xFF000000 : bypass == null || !bypass.isOn(now) ? WHITE
+                : bypass.waitLeft(now) > 0 ? ORANGE : LIGHT_GREEN;
+        paintBack();
         setAlpha(connected ? 1 : 0.5f);
         for (TextView view : texts) {
             view.setTextColor(white ? 0xFF111111 : 0xFFF1F3F4);
@@ -248,6 +343,7 @@ class Card extends LinearLayout {
         }
         if (details.getBackground() == null || details.getTag() != (Object) white) {
             GradientDrawable box = new GradientDrawable();
+            box.setCornerRadius(px(3));
             box.setColor(white ? 0xFFFFFFFF : 0xFF1C2022);
             box.setStroke(Math.max(1, px(1)), white ? 0xFF80868B : 0xFF5F6368);
             details.setBackground(box);

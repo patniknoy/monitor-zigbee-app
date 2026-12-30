@@ -31,7 +31,7 @@ class SwitchView extends View {
         super(context);
         dp = getResources().getDisplayMetrics().density;
         paint.setTypeface(Typeface.DEFAULT_BOLD);
-        paint.setTextSize(16 * dp);
+        paint.setTextSize(18 * dp);
         setClickable(true);
         setFocusable(true);
         Bounce.on(this);
@@ -79,7 +79,7 @@ class SwitchView extends View {
     @Override
     protected void onMeasure(int width, int height) {
         // Higher than it looks, so that a finger hits it easily.
-        setMeasuredDimension(Math.round(72 * dp), Math.round(38 * dp));
+        setMeasuredDimension(Math.round(84 * dp), Math.round(42 * dp));
     }
 
     @Override
@@ -87,7 +87,7 @@ class SwitchView extends View {
         drawn = true;
         float w = getWidth();
         float middle = getHeight() / 2f;
-        float r = 14 * dp;
+        float r = 18 * dp;
         float place = Math.max(0, Math.min(1, knob));
         int alpha = waits ? 150 : 255;
         paint.setColor((int) colors.evaluate(place, DARK, GREEN));
@@ -105,6 +105,6 @@ class SwitchView extends View {
         float x = Math.max(r - 2 * dp, Math.min(w - r + 2 * dp, r + knob * (w - 2 * r)));
         paint.setColor(0xFFFFFFFF);
         paint.setAlpha(alpha);
-        canvas.drawCircle(x, middle, r - 3 * dp, paint);
+        canvas.drawCircle(x, middle, r - 4 * dp, paint);
     }
 }

@@ -6,6 +6,9 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.res.Configuration;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.LayerDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -13,6 +16,7 @@ import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.OvershootInterpolator;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -22,6 +26,8 @@ import android.widget.Toast;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.IOException;
+import java.net.InetAddress;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.TreeSet;
@@ -31,6 +37,7 @@ public class MainActivity extends Activity implements Link.Listener, Card.Listen
         Bypass.Listener {
 
     private static final int GAP = 0xFF808080;
+    private static final int EMPTY = 0xFF22272A; // Where a lifted card was.
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Store store;
@@ -38,9 +45,19 @@ public class MainActivity extends Activity implements Link.Listener, Card.Listen
     Bypass bypass;
     private Toast toast;
     private TextView status;
+    private ScrollView scroll;
     private LinearLayout list;
     private final List<Card> cards = new ArrayList<>();
+    private int columns = 1;
+    private Card lifted;
+    private Card target; // The lifted card takes its place.
+    private float dragX;
+    private float dragY;
+    private int liftScroll;
+    private int scrollStep;
     private String lastDevices;
+    private boolean saysConnected;
+    private boolean showsName; // Not the address.
     private boolean indonesian; // The language of this screen.
     boolean connected;
 
@@ -50,6 +67,18 @@ public class MainActivity extends Activity implements Link.Listener, Card.Listen
             long now = SystemClock.elapsedRealtime();
             tick(now);
             handler.postDelayed(this, 1000 - now % 1000);
+        }
+    };
+
+    /** Scrolls while a lifted card is held near the top or the bottom. */
+    private final Runnable scrolling = new Runnable() {
+        @Override
+        public void run() {
+            if (lifted != null && scrollStep != 0) {
+                scroll.scrollBy(0, scrollStep);
+                follow();
+                handler.postDelayed(this, 16);
+            }
         }
     };
 
@@ -66,22 +95,30 @@ public class MainActivity extends Activity implements Link.Listener, Card.Listen
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         status = new TextView(this);
-        status.setTextSize(14);
+        status.setTextSize(15);
         status.setPadding(Math.round(12 * dp), 0, 0, 0);
-        bar.addView(status, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        status.setOnClickListener(v -> switchName());
+        status.setMinimumHeight(Math.round(46 * dp));
+        status.setGravity(Gravity.CENTER_VERTICAL);
+        fitStatus();
+        bar.addView(status);
         ImageView settings = new ImageView(this);
         settings.setImageResource(R.drawable.ic_settings);
-        settings.setScaleType(ImageView.ScaleType.CENTER);
+        int around = Math.round(7 * dp); // The icon is 32 dp, and what a finger can hit is 46 dp.
+        settings.setPadding(around, around, around, around);
         settings.setContentDescription(t("Settings", "Pengaturan"));
         settings.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
         Bounce.on(settings);
-        // The icon has 1.35 dp of space around it: with this width it ends where the cards end.
-        bar.addView(settings, new LinearLayout.LayoutParams(Math.round(43 * dp), Math.round(40 * dp)));
+        LinearLayout.LayoutParams place = new LinearLayout.LayoutParams(Math.round(46 * dp), Math.round(46 * dp));
+        // Two spaces after the text. The icon has 8.8 dp of its own room at the left.
+        place.leftMargin = Math.round(status.getPaint().measureText("  ") - 8.8f * dp);
+        bar.addView(settings, place);
         page.addView(bar);
 
-        ScrollView scroll = new ScrollView(this);
+        scroll = new ScrollView(this);
         list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
+        list.setClipChildren(false); // A lifted card moves over the others.
         scroll.addView(list);
         page.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
@@ -92,10 +129,14 @@ public class MainActivity extends Activity implements Link.Listener, Card.Listen
     @Override
     protected void onStart() {
         super.onStart();
+        scroll.setFillViewport(store.fits()); // The cards share the display. If that is too tight, it scrolls.
         T.load(store);
         if (indonesian != T.indonesian) { // Changed in Settings.
             recreate();
             return;
+        }
+        if (!cards.isEmpty()) {
+            layOut(store.sorted(devices())); // Something may have changed in Settings.
         }
         if (store.isReady()) {
             say(t("Connecting to ", "Menghubungkan ke ") + store.address(), 0xFF9AA0A6);
@@ -122,7 +163,52 @@ public class MainActivity extends Activity implements Link.Listener, Card.Listen
         }
     }
 
+    /** Keeps room for the settings icon behind a long text. */
+    private void fitStatus() {
+        int wide = getResources().getConfiguration().screenWidthDp;
+        status.setMaxWidth(Math.round((wide - 56) * getResources().getDisplayMetrics().density));
+    }
+
+    private void sayConnected() {
+        String name = showsName ? store.hostname() : null;
+        say(t("Connected to ", "Terhubung ke ") + (name == null ? store.address() : name), 0xFF2BD49A);
+        saysConnected = true;
+    }
+
+    /** A tap on the address shows the name of the Pi, and another tap the address again. */
+    private void switchName() {
+        if (!saysConnected) {
+            return;
+        }
+        if (showsName || store.hostname() != null) {
+            showsName = !showsName;
+            sayConnected();
+            return;
+        }
+        String host = store.host();
+        new Thread(() -> { // The Pi did not tell it yet, so ask the router.
+            String found = null;
+            try {
+                found = InetAddress.getByName(host).getCanonicalHostName();
+            } catch (IOException e) {
+                // Then it has no name.
+            }
+            String name = found == null || found.equals(host) ? null : found.split("\\.")[0];
+            handler.post(() -> {
+                if (name == null) {
+                    Toast.makeText(this, t("The name of the Pi is not known", "Nama Pi tidak diketahui"),
+                            Toast.LENGTH_SHORT).show();
+                } else if (saysConnected) {
+                    store.setHostname(name);
+                    showsName = true;
+                    sayConnected();
+                }
+            });
+        }).start();
+    }
+
     private void say(String text, int color) {
+        saysConnected = false;
         status.setText(text);
         status.setTextColor(color);
     }
@@ -133,7 +219,7 @@ public class MainActivity extends Activity implements Link.Listener, Card.Listen
     public void onConnected() {
         connected = true;
         lastDevices = null; // What was seen before may have changed since.
-        say(t("Connected to ", "Terhubung ke ") + store.address(), 0xFF2BD49A);
+        sayConnected();
     }
 
     @Override
@@ -163,8 +249,11 @@ public class MainActivity extends Activity implements Link.Listener, Card.Listen
                 }
             } else if (name.equals("bridge/state")) {
                 boolean online = text.contains("online");
-                say(online ? t("Connected to ", "Terhubung ke ") + store.address() : t("Zigbee2MQTT is not running", "Zigbee2MQTT tidak berjalan"),
-                        online ? 0xFF2BD49A : 0xFFFFC107);
+                if (online) {
+                    sayConnected();
+                } else {
+                    say(t("Zigbee2MQTT is not running", "Zigbee2MQTT tidak berjalan"), 0xFFFFC107);
+                }
             } else {
                 for (Card card : cards) {
                     if (card.device.name.equals(name)) {
@@ -187,26 +276,33 @@ public class MainActivity extends Activity implements Link.Listener, Card.Listen
     @Override
     public void onConfigurationChanged(Configuration now) {
         super.onConfigurationChanged(now);
+        fitStatus();
+        layOut(devices()); // Another size: a tablet has two columns.
+    }
+
+    private List<Device> devices() {
         List<Device> devices = new ArrayList<>();
         for (Card card : cards) {
             devices.add(card.device);
         }
-        layOut(devices); // Turned: one or two columns.
+        return devices;
     }
 
     private void layOut(List<Device> devices) {
         cards.clear();
         list.removeAllViews();
+        lifted = null;
+        target = null;
         float dp = getResources().getDisplayMetrics().density;
         int gap = Math.round(3 * dp);
-        int columns = getResources().getConfiguration().screenWidthDp >= 600 ? 2 : 1;
-        list.setBackgroundColor(GAP);
+        columns = getResources().getConfiguration().screenWidthDp >= 600 ? 2 : 1;
         LinearLayout row = null;
         long now = SystemClock.elapsedRealtime();
         for (int i = 0; i < devices.size(); i++) {
             Device device = devices.get(i);
             Card card = new Card(this, device, this);
             card.setShowsMore(store.showsMore());
+            card.setMovable(store.moves());
             card.show(now, connected, bypass);
             cards.add(card);
             if (device.timed() != null && bypass != null) {
@@ -215,7 +311,12 @@ public class MainActivity extends Activity implements Link.Listener, Card.Listen
             if (i % columns == 0) {
                 row = new LinearLayout(this);
                 row.setPadding(0, gap, 0, 0);
-                list.addView(row);
+                row.setClipChildren(false);
+                row.setClipToPadding(false);
+                row.setOutlineProvider(null); // Only a lifted card has a shadow.
+                row.setBackgroundColor(GAP); // The line above the cards, and the one between them.
+                list.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 1));
             }
             LinearLayout.LayoutParams place = new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.MATCH_PARENT, 1);
@@ -228,7 +329,7 @@ public class MainActivity extends Activity implements Link.Listener, Card.Listen
     }
 
     private void showDevices(List<Device> devices) {
-        layOut(devices);
+        layOut(store.sorted(devices));
         if (devices.isEmpty()) {
             say(t("Zigbee2MQTT has no devices with a switch", "Zigbee2MQTT tidak punya perangkat dengan sakelar"), 0xFFFFC107);
         }
@@ -291,6 +392,114 @@ public class MainActivity extends Activity implements Link.Listener, Card.Listen
         if (bypass != null) {
             bypass.press();
         }
+    }
+
+    // Moving a card
+
+    @Override
+    public boolean onLift(Card card) {
+        if (lifted != null || cards.size() < 2) {
+            return false;
+        }
+        lifted = card;
+        dragX = 0;
+        dragY = 0;
+        scrollStep = 0;
+        liftScroll = scroll.getScrollY();
+        View row = (View) card.getParent();
+        LayerDrawable back = new LayerDrawable(new Drawable[] {new ColorDrawable(GAP), new ColorDrawable(EMPTY)});
+        back.setLayerInset(1, card.getLeft(), card.getTop(),
+                row.getWidth() - card.getRight(), row.getHeight() - card.getBottom());
+        row.setBackground(back);
+        row.setTranslationZ(1); // Over the other rows.
+        return true;
+    }
+
+    @Override
+    public void onDrag(Card card, float dx, float dy, float fingerY) {
+        dragX = columns == 1 ? 0 : dx;
+        dragY = dy;
+        follow();
+        float dp = getResources().getDisplayMetrics().density;
+        int[] place = new int[2];
+        scroll.getLocationOnScreen(place);
+        int step = fingerY < place[1] + 50 * dp ? Math.round(-6 * dp)
+                : fingerY > place[1] + scroll.getHeight() - 50 * dp ? Math.round(6 * dp) : 0;
+        if (step != scrollStep) {
+            scrollStep = step;
+            handler.removeCallbacks(scrolling);
+            handler.post(scrolling);
+        }
+    }
+
+    /** Puts the lifted card below the finger, and marks the nearest place. */
+    private void follow() {
+        lifted.setTranslationX(dragX);
+        lifted.setTranslationY(dragY + scroll.getScrollY() - liftScroll);
+        Card nearest = null;
+        double least = Double.MAX_VALUE;
+        for (Card card : cards) {
+            double away = Math.hypot(middleX(card) - middleX(lifted) - lifted.getTranslationX(),
+                    middleY(card) - middleY(lifted) - lifted.getTranslationY());
+            if (away < least) {
+                least = away;
+                nearest = card;
+            }
+        }
+        mark(nearest == lifted ? null : nearest);
+    }
+
+    private static float middleX(Card card) {
+        return card.getLeft() + card.getWidth() / 2f;
+    }
+
+    private static float middleY(Card card) {
+        return ((View) card.getParent()).getTop() + card.getTop() + card.getHeight() / 2f;
+    }
+
+    private void mark(Card card) {
+        if (card == target) {
+            return;
+        }
+        if (target != null) {
+            target.setTarget(false);
+        }
+        target = card;
+        if (target != null) {
+            target.setTarget(true);
+        }
+    }
+
+    @Override
+    public void onDrop(Card card, boolean stopped) {
+        if (card != lifted) {
+            return;
+        }
+        handler.removeCallbacks(scrolling);
+        int to = stopped || target == null ? -1 : cards.indexOf(target);
+        mark(null);
+        lifted = null;
+        if (to < 0) { // Back to its own place.
+            View row = (View) card.getParent();
+            card.animate().translationX(0).translationY(0).withEndAction(() -> {
+                if (card != lifted) {
+                    row.setTranslationZ(0);
+                    row.setBackgroundColor(GAP);
+                }
+            });
+            return;
+        }
+        List<Device> devices = devices();
+        devices.remove(card.device);
+        devices.add(to, card.device);
+        store.setOrder(devices);
+        handler.post(() -> { // After this touch, because the cards are made again.
+            layOut(devices);
+            Card moved = cards.get(to);
+            moved.setScaleX(0.95f);
+            moved.setScaleY(0.95f);
+            moved.animate().scaleX(1).scaleY(1).setDuration(350).setInterpolator(new OvershootInterpolator(4));
+        });
     }
 
     @Override

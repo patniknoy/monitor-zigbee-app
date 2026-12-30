@@ -16,9 +16,15 @@ class Ping {
     private Ping() {
     }
 
+    /** The end of the text if everything is fine. */
+    static String open() {
+        return t("SSH open", "SSH terbuka");
+    }
+
+    /** One line, such as: Ping 4 of 4, 5 ms, SSH open. */
     static String run(String host, int port) {
         if (!host.matches("[A-Za-z0-9][A-Za-z0-9._:-]*")) {
-            return t("This is not an address", "Ini bukan alamat");
+            return t("This is not an address", "Ini bukan alamat yang benar");
         }
         StringBuilder out = new StringBuilder();
         try {
@@ -35,20 +41,20 @@ class Ping {
         String ssh;
         try (Socket socket = new Socket()) {
             socket.connect(new InetSocketAddress(host, port), 3000);
-            ssh = "SSH port " + port + t(": open", ": terbuka");
+            ssh = open();
         } catch (IOException | RuntimeException e) {
-            ssh = "SSH port " + port + t(": no answer", ": tidak ada jawaban");
+            ssh = t("SSH does not answer", "SSH tidak menjawab");
         }
-        return explain(host, out.toString()) + "\n" + ssh;
+        return explain(out.toString()) + ", " + ssh;
     }
 
     /** Reads what ping printed. */
-    static String explain(String host, String out) {
+    static String explain(String out) {
         Matcher count = Pattern.compile("(\\d+) packets transmitted, (\\d+) (?:packets )?received").matcher(out);
         if (!count.find()) {
-            return host + t(": ping did not work", ": ping tidak berhasil");
+            return t("No ping", "Tanpa ping");
         }
-        String text = host + ": " + count.group(2) + t(" of ", " dari ") + count.group(1) + t(" answers", " jawaban");
+        String text = "Ping " + count.group(2) + t(" of ", " dari ") + count.group(1);
         Matcher time = Pattern.compile("= [\\d.]+/([\\d.]+)/").matcher(out);
         return time.find() ? text + ", " + Math.max(1, Math.round(Float.parseFloat(time.group(1)))) + " ms" : text;
     }

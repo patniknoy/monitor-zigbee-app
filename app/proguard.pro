@@ -1,5 +1,29 @@
-# JSch finds its classes by name.
--keep class com.jcraft.jsch.** { *; }
+# JSch finds its classes by the names in its settings. Only what Ssh.java allows is kept.
+-keep class com.jcraft.jsch.DHEC256 { <init>(); }
+-keep class com.jcraft.jsch.DHEC384 { <init>(); }
+-keep class com.jcraft.jsch.DHEC521 { <init>(); }
+-keep class com.jcraft.jsch.DHG14256 { <init>(); }
+-keep class com.jcraft.jsch.CipherNone { <init>(); }
+-keep class com.jcraft.jsch.UserAuthNone { <init>(); }
+-keep class com.jcraft.jsch.UserAuthPassword { <init>(); }
+-keep class com.jcraft.jsch.UserAuthKeyboardInteractive { <init>(); }
+-keep class com.jcraft.jsch.UserAuthPublicKey { <init>(); }
+-keep class com.jcraft.jsch.jce.AES128CTR { <init>(); }
+-keep class com.jcraft.jsch.jce.AES256CTR { <init>(); }
+-keep class com.jcraft.jsch.jce.HMACSHA256 { <init>(); }
+-keep class com.jcraft.jsch.jce.HMACSHA512 { <init>(); }
+-keep class com.jcraft.jsch.jce.HMACSHA256ETM { <init>(); }
+-keep class com.jcraft.jsch.jce.HMACSHA512ETM { <init>(); }
+-keep class com.jcraft.jsch.jce.SHA256 { <init>(); }
+-keep class com.jcraft.jsch.jce.SHA384 { <init>(); }
+-keep class com.jcraft.jsch.jce.SHA512 { <init>(); }
+-keep class com.jcraft.jsch.jce.DH { <init>(); }
+-keep class com.jcraft.jsch.jce.ECDHN { <init>(); }
+-keep class com.jcraft.jsch.jce.KeyPairGenECDSA { <init>(); }
+-keep class com.jcraft.jsch.jce.Random { <init>(); }
+-keep class com.jcraft.jsch.jce.SignatureECDSA256 { <init>(); }
+-keep class com.jcraft.jsch.jce.SignatureRSASHA256 { <init>(); }
+-keep class com.jcraft.jsch.jce.SignatureRSASHA512 { <init>(); }
 # Parts of JSch for desktops and other libraries, not used here.
 -dontwarn com.jcraft.jsch.**
 -dontwarn org.bouncycastle.**

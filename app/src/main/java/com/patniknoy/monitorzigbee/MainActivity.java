@@ -6,9 +6,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.res.Configuration;
-import android.graphics.drawable.ColorDrawable;
-import android.graphics.drawable.Drawable;
-import android.graphics.drawable.LayerDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -16,12 +14,10 @@ import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.animation.OvershootInterpolator;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.TextView;
-import android.widget.Toast;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -32,34 +28,36 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.TreeSet;
 
-/** The cards. It is connected only while it is on the screen. */
-public class MainActivity extends Activity implements Link.Listener, Card.Listener,
+/** The cards. It is connected only while it is on the screen, and a moment longer. */
+public class MainActivity extends Activity implements Link.Listener, Card.Listener, Board.Listener,
         Bypass.Listener {
 
-    private static final int GAP = 0xFF808080;
-    private static final int EMPTY = 0xFF22272A; // Where a lifted card was.
+    /** A problem that may pass by itself is only shown after this time. */
+    static final long PATIENCE_MILLIS = 10_000;
+    /** So that coming back from Settings does not have to connect again. */
+    private static final long LINGER_MILLIS = 10_000;
+    private static final long POP_MILLIS = 3500;
+    private static final int GRAY = 0xFF9AA0A6;
+    private static final int TEAL = 0xFF2BD49A;
+    private static final int YELLOW = 0xFFFFC107;
+    private static final int RED = 0xFFFF6B60;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Store store;
     private Link link;
+    private String connection; // What the link was made for.
     Bypass bypass;
-    private Toast toast;
-    private TextView status;
+    private Label status;
+    private Label pop;
     private ScrollView scroll;
-    private LinearLayout list;
-    private final List<Card> cards = new ArrayList<>();
-    private int columns = 1;
-    private Card lifted;
-    private Card target; // The lifted card takes its place.
-    private float dragX;
-    private float dragY;
-    private int liftScroll;
-    private int scrollStep;
+    private Board board;
     private String lastDevices;
     private boolean saysConnected;
     private boolean showsName; // Not the address.
     private boolean indonesian; // The language of this screen.
     boolean connected;
+    private String problem;
+    private long waitsSince;
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -69,18 +67,9 @@ public class MainActivity extends Activity implements Link.Listener, Card.Listen
             handler.postDelayed(this, 1000 - now % 1000);
         }
     };
-
-    /** Scrolls while a lifted card is held near the top or the bottom. */
-    private final Runnable scrolling = new Runnable() {
-        @Override
-        public void run() {
-            if (lifted != null && scrollStep != 0) {
-                scroll.scrollBy(0, scrollStep);
-                follow();
-                handler.postDelayed(this, 16);
-            }
-        }
-    };
+    private final Runnable closing = this::disconnect;
+    private final Runnable popAway = () -> pop.animate().alpha(0).setDuration(250)
+            .withEndAction(() -> pop.setVisibility(View.GONE));
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -88,62 +77,91 @@ public class MainActivity extends Activity implements Link.Listener, Card.Listen
         store = new Store(this);
         T.load(store);
         indonesian = T.indonesian;
-        float dp = getResources().getDisplayMetrics().density;
 
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        status = new TextView(this);
-        status.setTextSize(15);
-        status.setPadding(Math.round(12 * dp), 0, 0, 0);
+        bar.setClipChildren(false);
+        bar.setPadding(px(12), 0, 0, 0);
+        status = new Label(this, Label.LEFT, 15);
         status.setOnClickListener(v -> switchName());
-        status.setMinimumHeight(Math.round(46 * dp));
-        status.setGravity(Gravity.CENTER_VERTICAL);
         fitStatus();
-        bar.addView(status);
+        bar.addView(status, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, px(46)));
         ImageView settings = new ImageView(this);
         settings.setImageResource(R.drawable.ic_settings);
-        int around = Math.round(7 * dp); // The icon is 32 dp, and what a finger can hit is 46 dp.
+        int around = px(7); // The icon is 32 dp, and what a finger can hit is 46 dp.
         settings.setPadding(around, around, around, around);
         settings.setContentDescription(t("Settings", "Pengaturan"));
-        settings.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
+        settings.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))); // Once, also after a double tap.
         Bounce.on(settings);
-        LinearLayout.LayoutParams place = new LinearLayout.LayoutParams(Math.round(46 * dp), Math.round(46 * dp));
+        LinearLayout.LayoutParams place = new LinearLayout.LayoutParams(px(46), px(46));
         // Two spaces after the text. The icon has 8.8 dp of its own room at the left.
-        place.leftMargin = Math.round(status.getPaint().measureText("  ") - 8.8f * dp);
+        place.leftMargin = Math.round(status.getPaint().measureText("  ")) - px(8.8f);
         bar.addView(settings, place);
         page.addView(bar);
 
         scroll = new ScrollView(this);
-        list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-        list.setClipChildren(false); // A lifted card moves over the others.
-        scroll.addView(list);
+        board = new Board(this, this);
+        scroll.addView(board);
         page.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
-        setContentView(page);
-        say(t("Not connected", "Tidak terhubung"), 0xFF9AA0A6);
+
+        FrameLayout all = new FrameLayout(this);
+        all.addView(page);
+        pop = new Label(this, Label.CENTER, 18);
+        pop.setTextColor(0xFFFFFFFF);
+        pop.setVisibility(View.GONE);
+        pop.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        GradientDrawable box = new GradientDrawable();
+        box.setColor(0xFF3A4045);
+        box.setStroke(px(1), GRAY);
+        box.setCornerRadius(px(24));
+        pop.setBackground(box);
+        FrameLayout.LayoutParams low = new FrameLayout.LayoutParams(0, px(47), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        low.bottomMargin = px(20);
+        all.addView(pop, low);
+        setContentView(all);
+
+        say(t("Not connected", "Tidak terhubung"), GRAY);
+        if (store.isReady()) {
+            showCards(store.cards()); // The last ones, until the Pi answers.
+        }
+    }
+
+    private int px(float size) {
+        return Math.round(size * getResources().getDisplayMetrics().density);
     }
 
     @Override
     protected void onStart() {
         super.onStart();
-        scroll.setFillViewport(store.fits()); // The cards share the display. If that is too tight, it scrolls.
+        handler.removeCallbacks(closing);
         T.load(store);
         if (indonesian != T.indonesian) { // Changed in Settings.
             recreate();
             return;
         }
-        if (!cards.isEmpty()) {
-            layOut(store.sorted(devices())); // Something may have changed in Settings.
+        scroll.setFillViewport(store.fits()); // The cards share the display. If that is too tight, it scrolls.
+        board.setMovable(store.moves());
+        for (Card card : board.cards()) {
+            card.choose(store.showsMore(), store.hasEdge());
         }
-        if (store.isReady()) {
-            say(t("Connecting to ", "Menghubungkan ke ") + store.address(), 0xFF9AA0A6);
+        board.setOrder(store.sorted(devices()));
+        if (link != null && !store.connection().equals(connection)) {
+            disconnect();
+        }
+        if (!store.isReady()) {
+            say(t("Open Settings to sign in", "Buka Pengaturan untuk masuk"), YELLOW);
+        } else if (link == null) {
+            connection = store.connection();
+            problem = null;
+            waitsSince = SystemClock.elapsedRealtime();
+            sayConnecting();
             link = new Link(store, this);
             bypass = new Bypass(store, this);
-        } else {
-            say(t("Open Settings to sign in to the Pi", "Buka Pengaturan untuk masuk ke Pi"), 0xFFFFC107);
+            startTimer();
         }
         tick.run();
     }
@@ -152,6 +170,28 @@ public class MainActivity extends Activity implements Link.Listener, Card.Listen
     protected void onStop() {
         super.onStop();
         handler.removeCallbacks(tick);
+        remember();
+        handler.postDelayed(closing, LINGER_MILLIS);
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        disconnect();
+        handler.removeCallbacksAndMessages(null);
+    }
+
+    private void remember() {
+        if (link != null && !board.cards().isEmpty()) {
+            store.saveCards(devices());
+            if (bypass != null) {
+                bypass.save();
+            }
+        }
+    }
+
+    private void disconnect() {
+        handler.removeCallbacks(closing);
         connected = false;
         if (link != null) {
             link.close();
@@ -165,14 +205,17 @@ public class MainActivity extends Activity implements Link.Listener, Card.Listen
 
     /** Keeps room for the settings icon behind a long text. */
     private void fitStatus() {
-        int wide = getResources().getConfiguration().screenWidthDp;
-        status.setMaxWidth(Math.round((wide - 56) * getResources().getDisplayMetrics().density));
+        status.setMaxWidth(px(getResources().getConfiguration().screenWidthDp - 12 - 46));
     }
 
     private void sayConnected() {
         String name = showsName ? store.hostname() : null;
-        say(t("Connected to ", "Terhubung ke ") + (name == null ? store.address() : name), 0xFF2BD49A);
+        say(t("Connected to ", "Terhubung ke ") + (name == null ? store.address() : name), TEAL);
         saysConnected = true;
+    }
+
+    private void sayConnecting() {
+        say(t("Connecting to ", "Menghubungkan ke ") + store.address(), GRAY);
     }
 
     /** A tap on the address shows the name of the Pi, and another tap the address again. */
@@ -196,8 +239,7 @@ public class MainActivity extends Activity implements Link.Listener, Card.Listen
             String name = found == null || found.equals(host) ? null : found.split("\\.")[0];
             handler.post(() -> {
                 if (name == null) {
-                    Toast.makeText(this, t("The name of the Pi is not known", "Nama Pi tidak diketahui"),
-                            Toast.LENGTH_SHORT).show();
+                    pop(t("The name of the Pi is not known", "Nama Pi tidak diketahui"));
                 } else if (saysConnected) {
                     store.setHostname(name);
                     showsName = true;
@@ -209,8 +251,24 @@ public class MainActivity extends Activity implements Link.Listener, Card.Listen
 
     private void say(String text, int color) {
         saysConnected = false;
-        status.setText(text);
+        status.show(text);
         status.setTextColor(color);
+    }
+
+    /** A message over the cards for a moment. It moves nothing. */
+    void pop(String text) {
+        handler.removeCallbacks(popAway);
+        pop.setText(text);
+        ViewGroup.LayoutParams size = pop.getLayoutParams();
+        size.width = Math.min(px(getResources().getConfiguration().screenWidthDp - 16),
+                Math.round(Label.ink(pop.getPaint(), text).width()) + px(44));
+        pop.setLayoutParams(size);
+        if (pop.getVisibility() != View.VISIBLE) {
+            pop.setAlpha(0);
+            pop.setVisibility(View.VISIBLE);
+        }
+        pop.animate().alpha(1).setDuration(150).withEndAction(null);
+        handler.postDelayed(popAway, POP_MILLIS);
     }
 
     // From the link
@@ -218,20 +276,36 @@ public class MainActivity extends Activity implements Link.Listener, Card.Listen
     @Override
     public void onConnected() {
         connected = true;
+        problem = null;
         lastDevices = null; // What was seen before may have changed since.
         sayConnected();
-    }
-
-    @Override
-    public void onProblem(String text, boolean needsPassword) {
-        connected = false;
-        say(text, 0xFFFF6B60);
         tick(SystemClock.elapsedRealtime());
     }
 
     @Override
+    public void onProblem(String text, boolean needsPassword) {
+        long now = SystemClock.elapsedRealtime();
+        if (connected) {
+            waitsSince = now;
+        }
+        connected = false;
+        problem = text;
+        if (needsPassword) { // Waiting does not help.
+            waitsSince = now - PATIENCE_MILLIS;
+        }
+        if (!isLate(now)) {
+            sayConnecting();
+        }
+        tick(now);
+    }
+
+    private boolean isLate(long now) {
+        return problem != null && now - waitsSince >= PATIENCE_MILLIS;
+    }
+
+    @Override
     public void onNotSent() {
-        Toast.makeText(this, t("Not sent: no connection", "Tidak terkirim: tidak ada koneksi"), Toast.LENGTH_SHORT).show();
+        pop(t("Not sent: no connection", "Tidak terkirim: tidak ada koneksi"));
     }
 
     @Override
@@ -252,10 +326,10 @@ public class MainActivity extends Activity implements Link.Listener, Card.Listen
                 if (online) {
                     sayConnected();
                 } else {
-                    say(t("Zigbee2MQTT is not running", "Zigbee2MQTT tidak berjalan"), 0xFFFFC107);
+                    say(t("Zigbee2MQTT is not running", "Zigbee2MQTT tidak berjalan"), YELLOW);
                 }
             } else {
-                for (Card card : cards) {
+                for (Card card : board.cards()) {
                     if (card.device.name.equals(name)) {
                         Device.Switch timed = card.device.timed();
                         Boolean before = timed == null ? null : card.device.isOn(timed);
@@ -264,7 +338,7 @@ public class MainActivity extends Activity implements Link.Listener, Card.Listen
                                 && !before.equals(card.device.isOn(timed))) {
                             bypass.askSoon();
                         }
-                        card.show(now, connected, bypass);
+                        show(card, now);
                     }
                 }
             }
@@ -277,67 +351,71 @@ public class MainActivity extends Activity implements Link.Listener, Card.Listen
     public void onConfigurationChanged(Configuration now) {
         super.onConfigurationChanged(now);
         fitStatus();
-        layOut(devices()); // Another size: a tablet has two columns.
     }
 
     private List<Device> devices() {
         List<Device> devices = new ArrayList<>();
-        for (Card card : cards) {
+        for (Card card : board.cards()) {
             devices.add(card.device);
         }
         return devices;
     }
 
-    private void layOut(List<Device> devices) {
-        cards.clear();
-        list.removeAllViews();
-        lifted = null;
-        target = null;
-        float dp = getResources().getDisplayMetrics().density;
-        int gap = Math.round(3 * dp);
-        columns = getResources().getConfiguration().screenWidthDp >= 600 ? 2 : 1;
-        LinearLayout row = null;
+    private void showCards(List<Device> devices) {
+        List<Card> cards = new ArrayList<>();
         long now = SystemClock.elapsedRealtime();
-        for (int i = 0; i < devices.size(); i++) {
-            Device device = devices.get(i);
+        for (Device device : devices) {
             Card card = new Card(this, device, this);
-            card.setShowsMore(store.showsMore());
-            card.setMovable(store.moves());
-            card.show(now, connected, bypass);
+            card.choose(store.showsMore(), store.hasEdge());
+            show(card, now);
             cards.add(card);
-            if (device.timed() != null && bypass != null) {
+        }
+        board.setCards(cards);
+        startTimer();
+    }
+
+    private void startTimer() {
+        for (Card card : board.cards()) {
+            if (card.device.timed() != null && bypass != null) {
                 bypass.start();
             }
-            if (i % columns == 0) {
-                row = new LinearLayout(this);
-                row.setPadding(0, gap, 0, 0);
-                row.setClipChildren(false);
-                row.setClipToPadding(false);
-                row.setOutlineProvider(null); // Only a lifted card has a shadow.
-                row.setBackgroundColor(GAP); // The line above the cards, and the one between them.
-                list.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-            }
-            LinearLayout.LayoutParams place = new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.MATCH_PARENT, 1);
-            place.leftMargin = i % columns == 0 ? 0 : gap;
-            row.addView(card, place);
-        }
-        if (devices.size() % columns != 0) {
-            row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         }
     }
 
-    private void showDevices(List<Device> devices) {
-        layOut(store.sorted(devices));
+    private void show(Card card, long now) {
+        card.show(now, connected, isLate(now) || link == null ? 0.5f : 0.65f, bypass);
+    }
+
+    /** The same devices as the cards show now? Then they stay, and nothing flickers. */
+    private boolean isShown(List<Device> devices) {
+        List<Card> cards = board.cards();
+        if (devices.size() != cards.size()) {
+            return false;
+        }
+        for (int i = 0; i < devices.size(); i++) {
+            if (!devices.get(i).save(false).toString().equals(cards.get(i).device.save(false).toString())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void showDevices(List<Device> found) {
+        List<Device> devices = store.sorted(found);
+        boolean same = isShown(devices);
+        if (!same) {
+            showCards(devices);
+        }
         if (devices.isEmpty()) {
-            say(t("Zigbee2MQTT has no devices with a switch", "Zigbee2MQTT tidak punya perangkat dengan sakelar"), 0xFFFFC107);
+            say(t("No devices with a switch", "Tidak ada perangkat dengan sakelar"), YELLOW);
         }
         if (link == null) {
             return;
         }
-        // Their status comes after this list. Subscribing again makes Mosquitto send it again.
-        link.subscribe(store.base() + "/+");
+        if (!same) {
+            // Their status comes after this list. Subscribing again makes Mosquitto send it again.
+            link.subscribe(store.base() + "/+");
+        }
         for (Device device : devices) {
             if (device.name.contains("/")) {
                 link.subscribe(store.base() + "/" + device.name);
@@ -348,7 +426,7 @@ public class MainActivity extends Activity implements Link.Listener, Card.Listen
             if (link != asked) {
                 return;
             }
-            for (Card card : cards) { // Mosquitto had nothing, so ask the device.
+            for (Card card : board.cards()) { // Mosquitto had nothing, so ask the device.
                 if (card.device.state.length() == 0 && card.device.question() != null) {
                     link.publish(store.base() + "/" + card.device.name + "/get", card.device.question());
                 }
@@ -361,16 +439,18 @@ public class MainActivity extends Activity implements Link.Listener, Card.Listen
         if (bypass != null) {
             bypass.followPress(now);
         }
-        for (Card card : cards) {
+        if (isLate(now)) {
+            say(problem, RED);
+        }
+        for (Card card : board.cards()) {
             Device device = card.device;
             for (Device.Switch one : device.switches) {
                 if (one.asked != 0 && now - one.asked > Card.PATIENCE_MILLIS) {
                     one.asked = 0;
                     device.silent = true; // The card tells more.
-                    Toast.makeText(this, device.title() + t(" does not answer", " tidak menjawab"), Toast.LENGTH_LONG).show();
                 }
             }
-            card.show(now, connected, bypass);
+            show(card, now);
         }
     }
 
@@ -394,121 +474,14 @@ public class MainActivity extends Activity implements Link.Listener, Card.Listen
         }
     }
 
-    // Moving a card
-
     @Override
-    public boolean onLift(Card card) {
-        if (lifted != null || cards.size() < 2) {
-            return false;
-        }
-        lifted = card;
-        dragX = 0;
-        dragY = 0;
-        scrollStep = 0;
-        liftScroll = scroll.getScrollY();
-        View row = (View) card.getParent();
-        LayerDrawable back = new LayerDrawable(new Drawable[] {new ColorDrawable(GAP), new ColorDrawable(EMPTY)});
-        back.setLayerInset(1, card.getLeft(), card.getTop(),
-                row.getWidth() - card.getRight(), row.getHeight() - card.getBottom());
-        row.setBackground(back);
-        row.setTranslationZ(1); // Over the other rows.
-        return true;
-    }
-
-    @Override
-    public void onDrag(Card card, float dx, float dy, float fingerY) {
-        dragX = columns == 1 ? 0 : dx;
-        dragY = dy;
-        follow();
-        float dp = getResources().getDisplayMetrics().density;
-        int[] place = new int[2];
-        scroll.getLocationOnScreen(place);
-        int step = fingerY < place[1] + 50 * dp ? Math.round(-6 * dp)
-                : fingerY > place[1] + scroll.getHeight() - 50 * dp ? Math.round(6 * dp) : 0;
-        if (step != scrollStep) {
-            scrollStep = step;
-            handler.removeCallbacks(scrolling);
-            handler.post(scrolling);
-        }
-    }
-
-    /** Puts the lifted card below the finger, and marks the nearest place. */
-    private void follow() {
-        lifted.setTranslationX(dragX);
-        lifted.setTranslationY(dragY + scroll.getScrollY() - liftScroll);
-        Card nearest = null;
-        double least = Double.MAX_VALUE;
-        for (Card card : cards) {
-            double away = Math.hypot(middleX(card) - middleX(lifted) - lifted.getTranslationX(),
-                    middleY(card) - middleY(lifted) - lifted.getTranslationY());
-            if (away < least) {
-                least = away;
-                nearest = card;
-            }
-        }
-        mark(nearest == lifted ? null : nearest);
-    }
-
-    private static float middleX(Card card) {
-        return card.getLeft() + card.getWidth() / 2f;
-    }
-
-    private static float middleY(Card card) {
-        return ((View) card.getParent()).getTop() + card.getTop() + card.getHeight() / 2f;
-    }
-
-    private void mark(Card card) {
-        if (card == target) {
-            return;
-        }
-        if (target != null) {
-            target.setTarget(false);
-        }
-        target = card;
-        if (target != null) {
-            target.setTarget(true);
-        }
-    }
-
-    @Override
-    public void onDrop(Card card, boolean stopped) {
-        if (card != lifted) {
-            return;
-        }
-        handler.removeCallbacks(scrolling);
-        int to = stopped || target == null ? -1 : cards.indexOf(target);
-        mark(null);
-        lifted = null;
-        if (to < 0) { // Back to its own place.
-            View row = (View) card.getParent();
-            card.animate().translationX(0).translationY(0).withEndAction(() -> {
-                if (card != lifted) {
-                    row.setTranslationZ(0);
-                    row.setBackgroundColor(GAP);
-                }
-            });
-            return;
-        }
-        List<Device> devices = devices();
-        devices.remove(card.device);
-        devices.add(to, card.device);
+    public void onOrder(List<Device> devices) {
         store.setOrder(devices);
-        handler.post(() -> { // After this touch, because the cards are made again.
-            layOut(devices);
-            Card moved = cards.get(to);
-            moved.setScaleX(0.95f);
-            moved.setScaleY(0.95f);
-            moved.animate().scaleX(1).scaleY(1).setDuration(350).setInterpolator(new OvershootInterpolator(4));
-        });
     }
 
     @Override
     public void onBypassSaid(String text) {
-        if (toast != null) {
-            toast.cancel(); // The newest one at once.
-        }
-        toast = Toast.makeText(this, text, Toast.LENGTH_LONG);
-        toast.show();
+        pop(text);
         tick(SystemClock.elapsedRealtime());
     }
 

@@ -70,7 +70,7 @@ public class AppTest {
         }
         assertEquals("[Bedroom 1, Bedroom 2, Dining room, Bathroom, Middle socket, Pump socket, aaa]",
                 names.toString());
-        assertEquals("Left", find("Bathroom").switches.get(0).label);
+        assertEquals("Left", find("Bathroom").switches.get(0).label());
         assertEquals("{\"state_right\":\"OFF\"}", Device.setting(find("Bathroom").switches.get(1), "OFF"));
     }
 
@@ -80,19 +80,17 @@ public class AppTest {
         assertEquals("No status yet", socket.heardText(0));
         socket.update("{\"countdown\":0}", true, 1000);
         assertEquals("Last saved status", socket.heardText(2000));
-        assertEquals("", socket.heardText(2000, false));
-        assertEquals("No status yet", find("Middle socket").heardText(0, false));
         assertNull(socket.countdownText(2000));
         socket.update("{\"countdown\":600}", false, 5000);
-        assertEquals("Countdown 0:10:00", socket.countdownText(5000));
+        assertEquals("0:10:00", socket.countdownText(5000));
         socket.update("{\"countdown\":600,\"power\":3}", false, 65_000); // Not a new countdown.
-        assertEquals("Countdown 0:09:00", socket.countdownText(65_000));
+        assertEquals("0:09:00", socket.countdownText(65_000));
         assertEquals("Heard 4 min ago", socket.heardText(310_000));
         socket.update("{\"countdown\":0}", false, 310_000);
         assertNull(socket.countdownText(310_000));
         Device old = find("Middle socket");
         old.update("{\"countdown\":600}", true, 1000); // Nobody knows how old this is.
-        assertEquals("Countdown below 0:10:00", old.countdownText(9000));
+        assertEquals("< 0:10:00", old.countdownText(9000));
         assertNull(find("Bedroom 2").timed());
         assertEquals("state_right", find("Bathroom").timed().property);
     }
@@ -106,7 +104,7 @@ public class AppTest {
         assertEquals(51_000, bypass.waitLeft(now));
         assertEquals(0, bypass.waitLeft(now + 51_000));
         bypass.press();
-        assertTrue(said.toString(), said.size() == 1 && said.get(0).startsWith("Too early: swipe again after 5"));
+        assertTrue(said.toString(), said.size() == 1 && said.get(0).startsWith("Too early: wait 5"));
         bypass.answer("{\"mode\":\"countdown\",\"left\":530000}", now, 0);
         assertEquals(0, bypass.waitLeft(now)); // The normal timer: a swipe starts the bypass.
     }
@@ -179,20 +177,24 @@ public class AppTest {
     public void showsTheTimerOfThePi() {
         List<String> said = new ArrayList<>();
         Bypass bypass = new Bypass(new Store(RuntimeEnvironment.getApplication()), said::add);
-        assertNull(bypass.text(1000));
+        assertFalse(bypass.isKnown(1000));
         bypass.answer("{\"mode\":\"countdown\",\"left\":527000}", 1000, 0);
-        assertEquals("OFF in 0:08:47", bypass.text(1000));
-        assertEquals("OFF in 0:08:45", bypass.text(3000));
+        assertEquals("OFF in 0:08:47", timer(bypass, 1000));
+        assertEquals("OFF in 0:08:45", timer(bypass, 3000));
         assertFalse(bypass.isOn(1000));
         bypass.answer("{\"mode\":\"bypass\",\"left\":2700000}", 4000, 0);
-        assertEquals("Bypass 0:45:00", bypass.text(4000));
+        assertEquals("Bypass 0:45:00", timer(bypass, 4000));
         assertTrue(bypass.isOn(4000));
-        assertNull(bypass.text(45_000)); // The Pi said nothing for too long.
+        assertFalse(bypass.isKnown(45_000)); // The Pi said nothing for too long.
         bypass.answer("{\"mode\":\"off\",\"left\":0}", 46_000, 0);
-        assertNull(bypass.text(46_000));
+        assertEquals(" ", timer(bypass, 46_000));
         bypass.answer("<html>", 47_000, 0);
         bypass.press(); // Without a key nothing is sent.
-        assertEquals("[Type the bypass key in Settings first]", said.toString());
+        assertEquals("[Type the bypass key in Settings]", said.toString());
+    }
+
+    private static String timer(Bypass bypass, long now) {
+        return bypass.word() + " " + bypass.time(now);
     }
 
     @Test
@@ -214,20 +216,28 @@ public class AppTest {
         assertEquals(0, cards.get(3).getTranslationX(), 0.5f); // It sprang back.
     }
 
-    private static void touch(View card, int action, float x, float y) {
+    private static void touch(Card card, int action, float x, float y) {
         long time = SystemClock.uptimeMillis();
         android.view.MotionEvent event = android.view.MotionEvent.obtain(time, time, action, x, y, 0);
-        card.dispatchTouchEvent(event);
+        ((Board) card.getParent()).dispatchTouchEvent(event);
         event.recycle();
     }
 
-    /** Holds a card and moves it, without letting go. */
-    private static void carry(View card, float x, float dy) {
-        touch(card, android.view.MotionEvent.ACTION_DOWN, x, 100);
+    /** Holds a card at this place and moves it, without letting go. */
+    private static float carry(Card card, float x, float dy) {
+        float y = card.getTop() + card.getHeight() / 2f;
+        touch(card, android.view.MotionEvent.ACTION_DOWN, x, y);
         ShadowLooper.idleMainLooper(700, TimeUnit.MILLISECONDS);
-        touch(card, android.view.MotionEvent.ACTION_MOVE, x, 100 + dy / 2);
-        touch(card, android.view.MotionEvent.ACTION_MOVE, x, 100 + dy);
-        ShadowLooper.idleMainLooper(300, TimeUnit.MILLISECONDS);
+        for (int i = 1; i <= 20; i++) {
+            touch(card, android.view.MotionEvent.ACTION_MOVE, x, y + dy * i / 20);
+            ShadowLooper.idleMainLooper(16, TimeUnit.MILLISECONDS);
+        }
+        ShadowLooper.idleMainLooper(600, TimeUnit.MILLISECONDS);
+        return y + dy;
+    }
+
+    private static void rest() {
+        ShadowLooper.idleMainLooper(2, TimeUnit.SECONDS);
     }
 
     private static List<Card> cardsOf(MainActivity activity) {
@@ -258,19 +268,29 @@ public class AppTest {
         touch(cards.get(0), up, 300, 500);
         assertEquals(0, cards.get(0).getTranslationY(), 0);
         carry(cards.get(2), 600, 8); // Held on its switch, but not moved far.
-        touch(cards.get(2), up, 600, 108);
-        ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS);
+        assertEquals(1, cards.get(2).lift(), 0.01f);
+        touch(cards.get(2), up, 600, 0);
+        rest();
         assertEquals(0, cards.get(2).getTranslationY(), 0);
+        assertEquals(0, cards.get(2).lift(), 0);
         assertEquals(usual, names(activity));
         assertFalse(store.hasOrder());
 
         cards = cardsOf(activity);
-        View third = (View) cards.get(2).getParent();
-        carry(cards.get(2), 600, -third.getTop());
-        assertTrue(cards.get(0).getForeground() != null);
-        assertTrue(cards.get(1).getForeground() == null);
-        touch(cards.get(2), up, 600, 100 - third.getTop());
-        ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS);
+        float y = carry(cards.get(2), 600, -cards.get(2).getTop());
+        // It follows the finger, and the two others made room for it.
+        assertEquals(-cards.get(2).getTop(), cards.get(2).getTranslationY(), 3);
+        assertEquals(cards.get(2).getHeight(), cards.get(0).getTranslationY(), 3);
+        assertEquals(cards.get(2).getHeight(), cards.get(1).getTranslationY(), 3);
+        assertEquals(0, cards.get(3).getTranslationY(), 3);
+        touch(cards.get(2), up, 600, y);
+        draw2(activity);
+        assertEquals(0, cards.get(2).getTop()); // The new order counts at once, without a jump.
+        assertEquals(0, cards.get(0).getTranslationY(), 3);
+        rest();
+        for (Card card : cards) {
+            assertEquals(0, card.getTranslationY(), 0);
+        }
         assertTrue(names(activity), names(activity).startsWith("Dining room, Bedroom 1, Bedroom 2, Bathroom"));
         checkCards(activity.findViewById(android.R.id.content));
         assertTrue(store.hasOrder());
@@ -282,9 +302,9 @@ public class AppTest {
         ArrayList<View> found = new ArrayList<>();
         content.findViewsWithText(found, "Put the cards back", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
         View reset = found.get(0);
-        View text = ((android.view.ViewGroup) reset.getParent()).getChildAt(0);
-        assertEquals(text.getTop() + text.getBaseline(), reset.getTop() + reset.getBaseline());
-        assertTrue(reset.getBottom() <= ((View) reset.getParent()).getHeight() + 2);
+        Label text = (Label) ((android.view.ViewGroup) reset.getParent()).getChildAt(0);
+        // The arrow stands on the line of the text. It is drawn down to 20.4 of 24.
+        assertEquals(text.getBaseline(), reset.getTop() + reset.getTranslationY() + 56 * 20.4f / 24, 1.1f);
         assertEquals(View.VISIBLE, reset.getVisibility());
         reset.performClick();
         assertEquals(View.INVISIBLE, reset.getVisibility());
@@ -294,19 +314,18 @@ public class AppTest {
         // Moving it back by hand is the usual order, too.
         activity = filled();
         cards = cardsOf(activity);
-        carry(cards.get(0), 300, 600);
-        touch(cards.get(0), up, 300, 700);
-        ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS);
+        y = carry(cards.get(0), 300, 600);
+        touch(cards.get(0), up, 300, y);
+        rest();
         assertTrue(store.hasOrder());
         cards = cardsOf(activity);
         Card back = null;
         for (Card card : cards) {
             back = card.device.title().equals("Bedroom 1") ? card : back;
         }
-        int top = ((View) back.getParent()).getTop();
-        carry(back, 300, -top);
-        touch(back, up, 300, 100 - top);
-        ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS);
+        y = carry(back, 300, -back.getTop());
+        touch(back, up, 300, y);
+        rest();
         assertEquals(usual, names(activity));
         assertFalse(store.hasOrder());
 
@@ -335,55 +354,129 @@ public class AppTest {
 
     @Test
     public void readsWhatPingPrints() {
-        assertEquals("a: 4 of 4 answers, 5 ms", Ping.explain("a", "x\n4 packets transmitted, 4 received, 0% packet "
+        assertEquals("Ping 4 of 4, 5 ms", Ping.explain("x\n4 packets transmitted, 4 received, 0% packet "
                 + "loss, time 1503ms\nrtt min/avg/max/mdev = 3.1/5.2/9.9/1.0 ms\n"));
-        assertEquals("a: 0 of 4 answers", Ping.explain("a", "4 packets transmitted, 0 received, 100% packet loss"));
-        assertEquals("a: ping did not work", Ping.explain("a", "unknown host"));
+        assertEquals("Ping 0 of 4", Ping.explain("4 packets transmitted, 0 received, 100% packet loss"));
+        assertEquals("No ping", Ping.explain("unknown host"));
         assertEquals("This is not an address", Ping.run("-f", 22));
     }
 
-    private static int left(View view, View in) {
-        int x = 0;
-        for (View v = view; v != in; v = (View) v.getParent()) {
-            x += v.getLeft();
+    private static int[] corner(View view, View root) {
+        float x = 0;
+        float y = 0;
+        for (View v = view; v != root; v = (View) v.getParent()) {
+            x += v.getX();
+            y += v.getY();
         }
-        return x;
+        return new int[] {Math.round(x), Math.round(y)};
     }
 
-    /** Every line of every card starts and ends at the same place, and its parts are level. */
+    private static void labels(View view, List<Label> found) {
+        if (view instanceof Label && view.getVisibility() == View.VISIBLE && ((Label) view).length() > 0) {
+            found.add((Label) view);
+        } else if (view instanceof android.view.ViewGroup) {
+            for (int i = 0; i < ((android.view.ViewGroup) view).getChildCount(); i++) {
+                labels(((android.view.ViewGroup) view).getChildAt(i), found);
+            }
+        }
+    }
+
+    private static boolean differs(int color, int other) {
+        return Math.abs((color >> 16 & 255) - (other >> 16 & 255)) + Math.abs((color >> 8 & 255) - (other >> 8 & 255))
+                + Math.abs((color & 255) - (other & 255)) > 90;
+    }
+
+    /** Looks at the pixels: every text starts, ends or has its middle where its place is. */
+    private static List<Label> checkLetters(View root) {
+        Bitmap bitmap = Bitmap.createBitmap(root.getWidth(), root.getHeight(), Bitmap.Config.ARGB_8888);
+        bitmap.eraseColor(0xFF000000);
+        root.draw(new Canvas(bitmap));
+        List<Label> labels = new ArrayList<>();
+        labels(root, labels);
+        assertTrue(labels.size() > 10);
+        for (Label label : labels) {
+            int[] at = corner(label, root);
+            int line = at[1] + label.getBaseline();
+            int top = line - label.cap();
+            boolean box = label.getBackground() != null;
+            int from = box ? at[0] + 6 : at[0] - 8;
+            int to = box ? at[0] + label.getWidth() - 6 : at[0] + label.getWidth() + 8;
+            int ground = bitmap.getPixel(from, top);
+            int first = Integer.MAX_VALUE;
+            int last = -1;
+            boolean stands = false;
+            for (int x = Math.max(0, from); x < Math.min(to, bitmap.getWidth()); x++) {
+                for (int y = top; y < line; y++) {
+                    if (differs(bitmap.getPixel(x, y), ground)) {
+                        first = Math.min(first, x);
+                        last = Math.max(last, x);
+                        stands |= y >= line - 2;
+                    }
+                }
+            }
+            String text = label.getText().toString();
+            assertTrue(text + " stands on its line", stands);
+            if (label.side() == Label.LEFT) {
+                assertEquals(text + " starts", at[0], first, 1);
+            } else if (label.side() == Label.CENTER) {
+                assertEquals(text + " middle", at[0] + label.getWidth() / 2f, (first + last + 1) / 2f, 1.5f);
+            } else if (!label.isSteady()) { // A running time ends a little earlier with a 1.
+                assertEquals(text + " ends", at[0] + label.getWidth(), last + 1, 1);
+            }
+        }
+        return labels;
+    }
+
+    /** All cards have the same edges and the same room between their lines. */
     private static void checkCards(View page) {
         List<Card> cards = new ArrayList<>();
         collect(page, cards);
         assertEquals(6, cards.size());
+        checkLetters(page);
+        float dp = page.getResources().getDisplayMetrics().density;
+        int side = Math.round(12 * dp);
+        float gap = (cards.get(0).getHeight() - cards.get(0).fixed()) / (float) cards.get(0).gaps();
         for (Card card : cards) {
-            int side = Math.round(12 * card.getResources().getDisplayMetrics().density);
-            for (int i = 0; i < card.getChildCount(); i++) {
-                android.view.ViewGroup row = (android.view.ViewGroup) card.getChildAt(i);
-                if (row.getVisibility() == View.GONE) {
-                    continue;
-                }
-                String where = card.device.name + ", line " + i;
-                View first = row.getChildAt(0);
-                View last = row.getChildAt(row.getChildCount() - 1);
-                assertEquals(where + " left", side, left(first, card));
-                assertEquals(where + " right", card.getWidth() - side, left(last, card) + last.getWidth());
-                for (int j = 0; j < row.getChildCount(); j++) {
-                    View view = row.getChildAt(j);
-                    if (i == 0) { // The name and Details start at the top.
-                        assertTrue(where + " top", view.getHeight() <= 1 || view.getTop() <= 4);
-                    } else if (view.getHeight() > 1) {
-                        assertEquals(where + " level", row.getHeight() / 2f,
-                                (view.getTop() + view.getBottom()) / 2f, 1.5f);
-                        assertTrue(where + " fits", view.getTop() >= 0 && view.getBottom() <= row.getHeight());
-                    }
+            String name = card.device.name;
+            assertEquals(cards.get(0).getWidth(), card.getWidth(), 2);
+            if (page.getWidth() < 600 * dp) { // Beside each other the higher one counts.
+                assertEquals(name + " gap", gap, (card.getHeight() - card.fixed()) / (float) card.gaps(), 1.1f);
+            }
+            List<Label> labels = new ArrayList<>();
+            labels(card, labels);
+            int left = 0;
+            int right = 0;
+            for (Label label : labels) {
+                assertTrue(name + " fits", label.getLeft() >= side && label.getRight() <= card.getWidth() - side
+                        && label.getTop() >= 0 && label.getBottom() <= card.getHeight());
+                left += label.getLeft() == side ? 1 : 0;
+                right += label.getRight() == card.getWidth() - side ? 1 : 0;
+                for (Label other : labels) { // Nothing over each other.
+                    assertTrue(name + ": " + label.getText() + " and " + other.getText(), label == other
+                            || !android.graphics.Rect.intersects(new android.graphics.Rect(label.getLeft(), label.getTop(),
+                            label.getRight(), label.getBottom()), new android.graphics.Rect(other.getLeft(),
+                            other.getTop(), other.getRight(), other.getBottom())));
                 }
             }
-        }
-        // The same size in a column, and beside each other the same height.
-        for (Card card : cards) {
-            assertEquals(cards.get(0).getWidth(), card.getWidth(), 2);
-            android.view.ViewGroup row = (android.view.ViewGroup) card.getParent();
-            assertEquals(row.getHeight() - row.getPaddingTop(), card.getHeight());
+            assertTrue(name + " left", left >= 2);
+            assertTrue(name + " right", right >= 1);
+            float middle = -1;
+            for (int i = 0; i < card.getChildCount(); i++) {
+                View view = card.getChildAt(i);
+                if (view instanceof SwitchView) {
+                    float now = (view.getTop() + view.getBottom()) / 2f;
+                    assertTrue(name + " level", middle < 0 || middle == now);
+                    middle = now;
+                }
+            }
+            // The name and Details have the same middle.
+            Label title = labels.get(0);
+            for (Label label : labels) {
+                if (label.isClickable()) {
+                    assertEquals(name + " Details", (title.getTop() + title.getBottom()) / 2f,
+                            (label.getTop() + label.getBottom()) / 2f, 1);
+                }
+            }
         }
     }
 
@@ -401,8 +494,8 @@ public class AppTest {
     }
 
     private static void collect(View view, List<Card> cards) {
-        if (view instanceof Card) {
-            cards.add((Card) view);
+        if (view instanceof Board) {
+            cards.addAll(((Board) view).cards());
         } else if (view instanceof android.view.ViewGroup) {
             for (int i = 0; i < ((android.view.ViewGroup) view).getChildCount(); i++) {
                 collect(((android.view.ViewGroup) view).getChildAt(i), cards);
@@ -457,15 +550,17 @@ public class AppTest {
         List<Card> cards = new ArrayList<>();
         collect(activity.findViewById(android.R.id.content), cards);
         Card second = cards.get(1);
+        draw2(activity);
+        int high = second.getHeight();
         second.device.switches.get(0).asked = SystemClock.elapsedRealtime() - 7000;
         second.device.switches.get(0).wanted = "OFF";
         activity.tick(SystemClock.elapsedRealtime());
         draw(activity.findViewById(android.R.id.content), 720, 1560, "problem");
         checkCards(activity.findViewById(android.R.id.content));
         ArrayList<View> found = new ArrayList<>();
-        second.findViewsWithText(found, "No answer. Heard 4 min ago", View.FIND_VIEWS_WITH_TEXT);
-        second.findViewsWithText(found, "Signal 61", View.FIND_VIEWS_WITH_TEXT);
-        assertEquals(2, found.size());
+        second.findViewsWithText(found, "No answer", View.FIND_VIEWS_WITH_TEXT);
+        assertEquals(1, found.size());
+        assertEquals(high, second.getHeight()); // Nothing moved.
         activity.onMessage("zigbee2mqtt/Bedroom 2", "{\"state_left\":\"OFF\"}", false);
         assertFalse(second.device.silent); // It answered after all.
     }
@@ -593,7 +688,7 @@ public class AppTest {
         draw(page, 1080, 2340, "readme-no-answer");
         cards.get(1).device.silent = false;
         for (Card card : cards) {
-            card.setShowsMore(true);
+            card.choose(true, true);
         }
         activity.tick(SystemClock.elapsedRealtime());
         draw(page, 1080, 2340, "readme-signal");
@@ -603,16 +698,25 @@ public class AppTest {
         draw(page, 1080, 2340, "readme-cards-moving");
         cards.clear();
         collect(page, cards);
-        carry(cards.get(4), 500, -220);
+        float y = carry(cards.get(4), 500, -220);
         draw(page, 1080, 2340, "readme-cards-moving");
-        touch(cards.get(4), android.view.MotionEvent.ACTION_UP, 500, -120);
-        ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS);
+        touch(cards.get(4), android.view.MotionEvent.ACTION_UP, 500, y);
+        rest();
         settingsPicture("readme-settings-moved", false);
         new Store(moving).forgetOrder();
         Store fit = new Store(RuntimeEnvironment.getApplication());
         fit.setFits(false);
         draw(filled().findViewById(android.R.id.content), 1080, 2340, "readme-cards-small");
         fit.setFits(true);
+        moving = filled();
+        moving.pop("Bathroom ON 45 min");
+        ShadowLooper.idleMainLooper(300, TimeUnit.MILLISECONDS);
+        draw(moving.findViewById(android.R.id.content), 1080, 2340, "readme-message");
+        moving.onProblem("The Pi does not answer. Check the Wi-Fi", false);
+        ShadowLooper.idleMainLooper(5, TimeUnit.SECONDS);
+        draw(moving.findViewById(android.R.id.content), 1080, 2340, "readme-connecting");
+        ShadowLooper.idleMainLooper(6, TimeUnit.SECONDS);
+        draw(moving.findViewById(android.R.id.content), 1080, 2340, "readme-lost");
         settingsPicture("readme-settings-locked", true);
         Store store = new Store(RuntimeEnvironment.getApplication());
         store.setLanguage(T.INDONESIAN);
@@ -684,6 +788,8 @@ public class AppTest {
         status.performClick();
         assertEquals("Connected to " + store.address(), status.getText().toString());
         activity.onProblem("The connection was lost", false);
+        assertEquals("Connecting to " + store.address(), status.getText().toString()); // It may pass by itself.
+        ShadowLooper.idleMainLooper(11, TimeUnit.SECONDS);
         status.performClick();
         assertEquals("The connection was lost", status.getText().toString());
         store.prefs.edit().remove("hostname").commit();
@@ -699,6 +805,10 @@ public class AppTest {
             android.view.ViewGroup content = activity.findViewById(android.R.id.content);
             draw(content, 720, 1416, "settings-fit-" + language);
             assertEquals(1416, ((android.view.ViewGroup) content.getChildAt(0)).getChildAt(0).getHeight());
+            for (Label label : checkLetters(content)) {
+                int[] at = corner(label, content);
+                assertTrue(label.getText().toString(), at[0] >= 32 && at[0] + label.getWidth() <= 720 - 32);
+            }
             store.setLanguage(T.SYSTEM);
             T.load(store);
         }
@@ -720,6 +830,65 @@ public class AppTest {
         }
     }
 
+    @Test
+    public void allMessagesFitOnOneLine() {
+        MainActivity activity = filled();
+        Label status = new Label(activity, Label.LEFT, 15);
+        Label pop = new Label(activity, Label.LEFT, 18);
+        for (String text : new String[] {"The Pi does not answer. Check the Wi-Fi", "Pi tidak menjawab. Periksa Wi-Fi",
+                "The SSH version of the Pi does not fit", "Tidak ada perangkat dengan sakelar",
+                "The key could not be saved on the Pi", "Kunci tidak bisa disimpan di Pi"}) {
+            status.setText(text);
+            status.measure(0, 0);
+            assertTrue(text, status.getMeasuredWidth() <= 2 * (360 - 12 - 46));
+        }
+        for (String text : new String[] {"Ketik kunci bypass di Pengaturan", "Tidak terkirim: tidak ada koneksi",
+                "Terlalu cepat: tunggu 42 detik", "The name of the Pi is not known"}) {
+            pop.setText(text);
+            pop.measure(0, 0);
+            assertTrue(text, pop.getMeasuredWidth() <= 2 * (360 - 16 - 24));
+        }
+    }
+
+    @Test
+    public void remembersTheCards() throws Exception {
+        Store store = new Store(RuntimeEnvironment.getApplication());
+        List<Device> before = Device.parse(DEVICES);
+        before.get(3).update("{\"state_right\":\"ON\",\"countdown\":600}", false, 5);
+        store.saveCards(before);
+        List<Device> after = store.cards();
+        assertEquals(before.size(), after.size());
+        for (int i = 0; i < before.size(); i++) {
+            assertEquals(before.get(i).save(false).toString(), after.get(i).save(false).toString());
+        }
+        assertEquals(Boolean.TRUE, after.get(3).isOn(after.get(3).timed()));
+        assertEquals("Last saved status", after.get(3).heardText(9));
+        assertNull(after.get(3).countdownText(9));
+        store.prefs.edit().putString("cards", "[{}]").commit();
+        assertEquals(0, store.cards().size());
+
+        long now = SystemClock.elapsedRealtime();
+        Bypass bypass = new Bypass(store, text -> { });
+        bypass.answer("{\"mode\":\"bypass\",\"left\":2000000}", now, 0);
+        bypass.save();
+        Bypass next = new Bypass(store, text -> { });
+        assertTrue(next.isOn(SystemClock.elapsedRealtime()));
+        assertFalse(next.isKnown(SystemClock.elapsedRealtime() + 11_000)); // Without an answer.
+    }
+
+    /** The same list again must not make new cards. */
+    @Test
+    public void nothingFlickersAfterConnectingAgain() throws Exception {
+        MainActivity activity = filled();
+        List<Card> before = cardsOf(activity);
+        activity.onProblem("The connection was lost", false);
+        activity.onConnected();
+        activity.onMessage("zigbee2mqtt/bridge/devices", DEVICES.replace("," + device("aaa", ONE), ""), true);
+        assertEquals(before, cardsOf(activity));
+        activity.onMessage("zigbee2mqtt/bridge/devices", DEVICES, true);
+        assertEquals(before.size() + 1, cardsOf(activity).size());
+    }
+
     /** Against a real SSH server and Mosquitto. Only where the workflow has started them. */
     @Test
     public void talksToARealServer() throws Exception {
@@ -731,7 +900,7 @@ public class AppTest {
             new Ssh(store).signIn("wrong");
             throw new AssertionError("A wrong password worked");
         } catch (Ssh.Problem e) {
-            assertTrue(e.getMessage(), e.getMessage().startsWith("The Pi refused this password for user pi"));
+            assertTrue(e.getMessage(), e.getMessage().equals("Wrong password for pi"));
         }
         store.setPi("127.0.0.1:2222", "pi", "zigbee2mqtt");
         try {

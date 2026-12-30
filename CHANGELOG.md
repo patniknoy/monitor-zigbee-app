@@ -2,6 +2,21 @@
 
 The newest version is on top. The app and the release take their version from here.
 
+## 1.0.5
+
+- Moving a card is smooth now: it floats below your finger, the others flow aside as far as you push them, and it glides softly into its place.
+- The last known cards show at once when you open the app, a little gray until the Pi answers.
+- No false error at the start: first "Connecting to", and the red error only after 10 seconds. A wrong password still shows at once.
+- No flicker any more when the app connects again. After a short trip to Settings it does not have to connect again.
+- The time left of the light is much bigger. The timer of a socket is bigger too, and stands beside Details.
+- Every text, box and icon lines up exactly, on the cards and in Settings. The room between the lines is the same on every card.
+- Warnings and answers are short and always on one line, so nothing moves. "No answer" stands beside Details, and the answer of Ping where "Signed in" stands.
+- Messages over the cards have bigger letters.
+- New in Settings: Dark edge on switches. It is on, and makes the switches easier to see on a white, orange or green card.
+- Better texts in English and Indonesian.
+- A fast double tap on the settings icon opens Settings only once.
+- The app is smaller, because unused parts of the SSH library are gone.
+
 ## 1.0.4
 
 - The cards now fill the whole display, with no empty room at the bottom. If they do not fit, the screen scrolls.

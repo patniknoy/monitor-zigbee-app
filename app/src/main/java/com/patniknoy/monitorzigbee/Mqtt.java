@@ -48,7 +48,7 @@ class Mqtt {
             throw new IOException(t("This is not an MQTT broker", "Ini bukan broker MQTT"));
         }
         if (answer[1] == 4 || answer[1] == 5) {
-            throw new IOException(t("Mosquitto asks for its own password, which this app does not support", "Mosquitto meminta kata sandi sendiri, yang tidak didukung aplikasi ini"));
+            throw new IOException(t("Mosquitto needs a password", "Mosquitto meminta kata sandi"));
         }
         if (answer[1] != 0) {
             throw new IOException(t("Mosquitto refused: code ", "Mosquitto menolak: kode ") + answer[1]);

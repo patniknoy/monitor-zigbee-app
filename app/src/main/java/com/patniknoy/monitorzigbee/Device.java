@@ -16,13 +16,19 @@ import java.util.Locale;
 class Device {
 
     static final class Switch {
-        String label;
+        String end = ""; // Such as left.
         String property;
         Object on = "ON";
         Object off = "OFF";
         boolean readable;
         long asked; // When the user pressed it, or 0 if there is nothing to wait for.
         Object wanted;
+
+        String label() {
+            return end.isEmpty() ? t("Switch", "Sakelar")
+                    : end.equals("left") ? t("Left", "Kiri") : end.equals("right") ? t("Right", "Kanan")
+                    : end.substring(0, 1).toUpperCase(Locale.ROOT) + end.substring(1);
+        }
     }
 
     /** The order of the cards. Others come after these. */
@@ -98,10 +104,7 @@ class Device {
             }
             Switch one = new Switch();
             one.property = feature.optString("property", "state");
-            String end = feature.optString("endpoint", expose.optString("endpoint"));
-            one.label = end.isEmpty() ? t("Switch", "Sakelar")
-                    : end.equals("left") ? t("Left", "Kiri") : end.equals("right") ? t("Right", "Kanan")
-                    : end.substring(0, 1).toUpperCase(Locale.ROOT) + end.substring(1);
+            one.end = feature.optString("endpoint", expose.optString("endpoint"));
             if (feature.has("value_on")) {
                 one.on = feature.get("value_on");
                 one.off = feature.opt("value_off");
@@ -109,6 +112,46 @@ class Device {
             one.readable = (feature.optInt("access") & 4) != 0;
             switches.add(one);
         }
+    }
+
+    /** What the app needs to show this card again. */
+    JSONObject save(boolean withState) {
+        try {
+            JSONArray list = new JSONArray();
+            for (Switch one : switches) {
+                list.put(new JSONObject().put("end", one.end).put("property", one.property).put("on", one.on)
+                        .put("off", one.off).put("readable", one.readable));
+            }
+            JSONObject json = new JSONObject().put("name", name).put("model", model).put("meter", hasMeter)
+                    .put("switches", list);
+            return withState ? json.put("state", new JSONObject(state.toString())) : json;
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    static Device load(JSONObject json) throws JSONException {
+        Device device = new Device(json.getString("name"), json.getString("model"));
+        device.hasMeter = json.getBoolean("meter");
+        JSONArray list = json.getJSONArray("switches");
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject saved = list.getJSONObject(i);
+            Switch one = new Switch();
+            one.end = saved.getString("end");
+            one.property = saved.getString("property");
+            one.on = saved.get("on");
+            one.off = saved.opt("off");
+            one.readable = saved.getBoolean("readable");
+            device.switches.add(one);
+        }
+        JSONObject state = json.getJSONObject("state");
+        state.remove("countdown"); // Nobody knows how old it is.
+        for (Iterator<String> keys = state.keys(); keys.hasNext(); ) {
+            String key = keys.next();
+            device.state.put(key, state.get(key));
+        }
+        device.saved = device.state.length() > 0;
+        return device;
     }
 
     private static String plain(String name) {
@@ -219,15 +262,10 @@ class Device {
             return null;
         }
         if (countdownAt == 0) { // An old status, so there is less time left.
-            return t("Countdown below ", "Hitung mundur di bawah ") + clock(countdown * 1000);
+            return "< " + clock(countdown * 1000);
         }
         long left = countdown * 1000 - (now - countdownAt);
-        return left <= 0 ? null : t("Countdown ", "Hitung mundur ") + clock(left + 999);
-    }
-
-    /** With showsAll false, only when there is no status at all. */
-    String heardText(long now, boolean showsAll) {
-        return showsAll || heard == 0 && !saved ? heardText(now) : "";
+        return left <= 0 ? null : clock(left + 999);
     }
 
     String heardText(long now) {
@@ -235,7 +273,7 @@ class Device {
             return saved ? t("Last saved status", "Status tersimpan terakhir") : t("No status yet", "Belum ada status");
         }
         long minutes = (now - heard) / 60_000;
-        return minutes < 1 ? t("Heard just now", "Diperbarui baru saja") : minutes < 60 ? t("Heard ", "Diperbarui ") + minutes + t(" min ago", " menit lalu")
+        return minutes < 1 ? t("Heard just now", "Baru saja diperbarui") : minutes < 60 ? t("Heard ", "Diperbarui ") + minutes + t(" min ago", " menit lalu")
                 : t("Heard ", "Diperbarui ") + minutes / 60 + t(" h ago", " jam lalu");
     }
 

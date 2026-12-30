@@ -43,7 +43,7 @@ class Store {
             edit.putBoolean("ready", false).remove("password");
         }
         if (!address.equals(address())) {
-            edit.remove("hostKey").remove("bypassKey").remove("hostname"); // Another Pi, so another identity.
+            edit.remove("hostKey").remove("bypassKey").remove("hostname").remove("cards").remove("timer"); // Another Pi, so another identity.
         }
         edit.putString("address", address).putString("user", user).putString("base", base).apply();
     }
@@ -82,6 +82,46 @@ class Store {
 
     void setMoves(boolean moves) {
         prefs.edit().putBoolean("moves", moves).apply();
+    }
+
+    /** A dark edge around the switches on a card with a light color. */
+    boolean hasEdge() {
+        return prefs.getBoolean("edge", true);
+    }
+
+    void setEdge(boolean edge) {
+        prefs.edit().putBoolean("edge", edge).apply();
+    }
+
+    /** The cards of the last time, so that the next start shows them at once. */
+    void saveCards(List<Device> devices) {
+        JSONArray list = new JSONArray();
+        for (Device device : devices) {
+            list.put(device.save(true));
+        }
+        prefs.edit().putString("cards", list.toString()).apply();
+    }
+
+    List<Device> cards() {
+        List<Device> devices = new ArrayList<>();
+        try {
+            JSONArray list = new JSONArray(prefs.getString("cards", "[]"));
+            for (int i = 0; i < list.length(); i++) {
+                devices.add(Device.load(list.getJSONObject(i)));
+            }
+        } catch (JSONException e) {
+            devices.clear(); // From another version.
+        }
+        return sorted(devices);
+    }
+
+    /** Changes when Settings signed in, so that the cards connect again. */
+    String connection() {
+        return isReady() + "|" + address() + "|" + user() + "|" + base() + "|" + prefs.getInt("signedIn", 0);
+    }
+
+    void countSignIn() {
+        prefs.edit().putInt("signedIn", prefs.getInt("signedIn", 0) + 1).apply();
     }
 
     /** True if the user moved a card. */

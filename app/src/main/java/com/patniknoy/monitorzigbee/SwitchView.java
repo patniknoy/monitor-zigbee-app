@@ -7,6 +7,7 @@ import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -17,12 +18,17 @@ class SwitchView extends View {
 
     static final int GREEN = 0xFF00C838;
     private static final int DARK = 0xFF4A5054;
+    static final int HIGH = 36; // What you see of it, in dp.
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
     private final ArgbEvaluator colors = new ArgbEvaluator();
     private final float dp;
     private Boolean on;
     private boolean waits;
+    private boolean edge;
+    private final RectF onInk;
+    private final RectF offInk;
+    private final float cap;
     private boolean drawn;
     private float knob = 0.5f; // 0 is off, 1 is on, and the middle is waiting or not known.
     private ValueAnimator move;
@@ -32,12 +38,20 @@ class SwitchView extends View {
         dp = getResources().getDisplayMetrics().density;
         paint.setTypeface(Typeface.DEFAULT_BOLD);
         paint.setTextSize(18 * dp);
+        onInk = Label.ink(paint, "On");
+        offInk = Label.ink(paint, "Off");
+        cap = Label.ink(paint, "H").height();
         setClickable(true);
         setFocusable(true);
         Bounce.on(this);
     }
 
-    void show(Boolean on, boolean waits, String label) {
+    /** With an edge it is easier to see on a card with a light color. */
+    void show(Boolean on, boolean waits, boolean edge, String label) {
+        if (this.edge != edge) {
+            this.edge = edge;
+            invalidate();
+        }
         if (this.waits != waits || (on == null ? this.on != null : !on.equals(this.on))) {
             this.on = on;
             this.waits = waits;
@@ -98,8 +112,16 @@ class SwitchView extends View {
             String text = on ? "On" : "Off";
             // In the middle of the part beside the knob.
             float center = on ? (w - 2 * r) / 2 + 2 * dp : 2 * r + (w - 2 * r) / 2 - 2 * dp;
-            canvas.drawText(text, center - paint.measureText(text) / 2,
-                    middle - (paint.ascent() + paint.descent()) / 2, paint);
+            canvas.drawText(text, center - (on ? onInk : offInk).centerX(), middle + cap / 2, paint);
+        }
+        if (edge) {
+            float in = 0.75f * dp;
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(2 * in);
+            paint.setColor(0xFF111111);
+            paint.setAlpha(alpha);
+            canvas.drawRoundRect(in, middle - r + in, w - in, middle + r - in, r - in, r - in, paint);
+            paint.setStyle(Paint.Style.FILL);
         }
         // It goes a little too far and comes back, but never outside of the switch.
         float x = Math.max(r - 2 * dp, Math.min(w - r + 2 * dp, r + knob * (w - 2 * r)));

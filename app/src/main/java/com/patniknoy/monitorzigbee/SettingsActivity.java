@@ -5,9 +5,7 @@ import static com.patniknoy.monitorzigbee.T.t;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.LayerDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -20,7 +18,6 @@ import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.TextView;
 
 import java.io.IOException;
 
@@ -29,6 +26,7 @@ public class SettingsActivity extends Activity {
 
     private static final int WHITE = 0xFFF1F3F4;
     private static final int GRAY = 0xFF9AA0A6;
+    private static final int LINE = 0xFF5F6368;
     private static final int GOOD = 0xFF2BD49A;
     private static final int WARN = 0xFFFFC107;
     private static final int BAD = 0xFFFF6B60;
@@ -43,18 +41,18 @@ public class SettingsActivity extends Activity {
     private EditText password;
     private EditText base;
     private EditText bypassKey;
-    private TextView ping;
-    private TextView pingText;
-    private TextView show;
-    private TextView keep;
-    private TextView connect;
-    private TextView message;
-    private TextView lock;
-    private TextView fit;
-    private TextView move;
+    private Label ping;
+    private Label show;
+    private Label keep;
+    private Label connect;
+    private Label message;
+    private Label lock;
+    private Label fit;
+    private Label move;
     private ImageView reset;
-    private TextView more;
-    private TextView language;
+    private Label edge;
+    private Label more;
+    private Label language;
     private boolean shown;
     private boolean keeps;
     private boolean busy;
@@ -68,45 +66,43 @@ public class SettingsActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(px(16), px(12), px(16), px(20));
+        page.setPadding(px(16), px(16), px(16), px(14));
+        page.setClipChildren(false); // The tails of letters hang below their line.
+        page.setClipToPadding(false);
         page.setFocusableInTouchMode(true); // So that the keyboard does not open by itself.
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true); // Fits the display, and scrolls if that is too tight.
         scroll.addView(page);
         setContentView(scroll);
 
-        text("Raspberry Pi", 20, WHITE, 0);
-        LinearLayout first = row(0);
-        LinearLayout second = row(8);
+        text("Raspberry Pi", 20, WHITE, Label.LEFT, 0);
+        LinearLayout first = row(18);
         address = field(first, t("IP address", "Alamat IP"), store.address(),
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        ping = button(first, "Ping");
+        ping = button(first, "Ping", ViewGroup.LayoutParams.MATCH_PARENT);
         ping.setOnClickListener(v -> ping());
+        LinearLayout second = row(15);
         user = field(second, t("User", "Pengguna"), store.user(), VISIBLE);
         base = field(second, t("Zigbee2MQTT topic", "Topik Zigbee2MQTT"), store.base(),
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        pingText = text("", 14, GRAY, 0);
-        pingText.setVisibility(View.GONE);
-        page.removeView(pingText);
-        page.addView(pingText, 2); // Below the address.
-        password = field(row(8), t("Password of this user", "Kata sandi pengguna ini"), "", HIDDEN);
+        password = field(row(15), t("Password of this user", "Kata sandi pengguna ini"), "", HIDDEN);
         password.setSaveEnabled(false);
-        bypassKey = field(row(8), t("Bypass key, as set in Node-RED", "Kunci bypass, seperti di Node-RED"),
+        bypassKey = field(row(15), t("Bypass key, as set in Node-RED", "Kunci bypass, seperti di Node-RED"),
                 "", HIDDEN);
         bypassKey.setSaveEnabled(false);
         space();
-        show = option();
+        LinearLayout group = group();
+        show = option(group);
         show.setOnClickListener(v -> {
             shown = !shown;
             for (EditText field : new EditText[] {password, bypassKey}) {
                 field.setInputType(shown ? VISIBLE : HIDDEN);
-                field.setTypeface(Typeface.DEFAULT);
                 field.setSelection(field.length());
             }
             refresh();
         });
         keeps = store.keeps();
-        keep = option();
+        keep = option(group);
         keep.setOnClickListener(v -> {
             keeps = !keeps;
             store.setKeeps(keeps);
@@ -115,37 +111,44 @@ public class SettingsActivity extends Activity {
             }
             refresh();
         });
-        text(t("Leave this on if the Pi is write-protected. It forgets this phone at every restart, and "
-                + "then the app signs in again by itself. The password is encrypted.",
+        Paragraph why = new Paragraph(this, t("Leave this on if the Pi is write-protected. The Pi forgets this phone at every "
+                + "restart, and then the app signs in again by itself. The password is encrypted.",
                 "Biarkan aktif jika Pi dilindungi dari penulisan. Pi melupakan ponsel ini setiap kali dinyalakan "
-                + "ulang, lalu aplikasi masuk lagi sendiri. Kata sandi dienkripsi."), 13, GRAY, 0);
+                + "ulang, lalu aplikasi masuk lagi sendiri. Kata sandi dienkripsi."));
+        add(why, ViewGroup.LayoutParams.WRAP_CONTENT, 17);
         space();
-        LinearLayout buttons = row(8);
-        connect = button(buttons, t("Save and connect", "Simpan dan hubungkan"));
+        LinearLayout buttons = row(0);
+        connect = button(buttons, t("Save and connect", "Simpan dan hubungkan"), px(44));
         connect.setOnClickListener(v -> save());
-        lock = button(buttons, "");
+        lock = button(buttons, "", px(44));
         lock.setOnClickListener(v -> {
             store.setLocked(!store.isLocked());
             refresh();
         });
-        message = text("", 15, GRAY, 4);
-        message.setVisibility(View.GONE);
+        message = text("", 15, GRAY, Label.LEFT, 12); // All answers, always on this one line.
+        message.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         space();
-        fit = option();
+        group = group();
+        fit = option(group);
         fit.setOnClickListener(v -> {
             store.setFits(!store.fits());
             refresh();
         });
-        moving();
-        more = option();
+        moving(group);
+        edge = option(group);
+        edge.setOnClickListener(v -> {
+            store.setEdge(!store.hasEdge());
+            refresh();
+        });
+        more = option(group);
         more.setOnClickListener(v -> {
             store.setShowsMore(!store.showsMore());
             refresh();
         });
-        language = option();
+        language = option(group);
         language.setOnClickListener(v -> chooseLanguage());
         space();
-        text(t(BuildConfig.BUILD_TEXT, BuildConfig.BUILD_TEXT_ID), 13, GRAY, 4).setGravity(Gravity.CENTER);
+        text(t(BuildConfig.BUILD_TEXT, BuildConfig.BUILD_TEXT_ID), 13, GRAY, Label.CENTER, 0);
         if (store.isReady()) {
             say(t("Signed in", "Sudah masuk"), GOOD);
         }
@@ -163,31 +166,30 @@ public class SettingsActivity extends Activity {
         return Math.round(size * getResources().getDisplayMetrics().density);
     }
 
-    private void add(View view, int width, int height, int top) {
-        LinearLayout.LayoutParams place = new LinearLayout.LayoutParams(width, height);
+    private void add(View view, int height, float top) {
+        LinearLayout.LayoutParams place = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height);
         place.topMargin = px(top);
         page.addView(view, place);
     }
 
-    private TextView text(String text, float size, int color, int top) {
-        TextView view = new TextView(this);
+    private Label text(String text, float size, int color, int side, float top) {
+        Label view = new Label(this, side, size);
         view.setText(text);
-        view.setTextSize(size);
         view.setTextColor(color);
-        view.setPadding(0, px(4), 0, px(2));
-        add(view, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, top);
+        add(view, ViewGroup.LayoutParams.WRAP_CONTENT, top);
         return view;
     }
 
-    /** Room that grows if the display is higher than needed. */
+    /** Room that grows if the display is higher than needed. It is the same between all parts. */
     private void space() {
         page.addView(new View(this), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
     }
 
-    private LinearLayout row(int top) {
+    private LinearLayout row(float top) {
         LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.BOTTOM);
-        add(row, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, top);
+        row.setBaselineAligned(false);
+        row.setClipChildren(false);
+        add(row, ViewGroup.LayoutParams.WRAP_CONTENT, top);
         return row;
     }
 
@@ -198,91 +200,81 @@ public class SettingsActivity extends Activity {
         row.addView(view, place);
     }
 
-    /** All texts start at the same place, so the fields have a line below and no space at the left. */
     private EditText field(LinearLayout row, String label, String value, int type) {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        TextView name = new TextView(this);
-        name.setText(label);
-        name.setTextSize(14);
-        name.setTextColor(GRAY);
-        name.setSingleLine();
-        box.addView(name);
-        EditText field = new EditText(this);
-        field.setSingleLine(); // Before the type, or a password is not hidden.
-        field.setInputType(type);
-        field.setTypeface(Typeface.DEFAULT); // Or a password gets the letters of a typewriter.
-        field.setText(value);
-        field.setTextSize(18);
-        field.setContentDescription(label);
-        GradientDrawable line = new GradientDrawable();
-        line.setColor(0xFF5F6368);
-        LayerDrawable back = new LayerDrawable(new android.graphics.drawable.Drawable[] {line});
-        back.setLayerGravity(0, Gravity.BOTTOM | Gravity.FILL_HORIZONTAL);
-        back.setLayerHeight(0, Math.max(1, px(1)));
-        field.setBackground(back);
-        field.setPadding(0, px(4), 0, px(6));
-        box.addView(field, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(38)));
-        addTo(row, box, ViewGroup.LayoutParams.WRAP_CONTENT, 2);
-        return field;
+        Field field = new Field(this, label);
+        field.edit.setInputType(type);
+        field.edit.setText(value);
+        addTo(row, field, ViewGroup.LayoutParams.WRAP_CONTENT, 2);
+        return field.edit;
     }
 
-    private TextView button(LinearLayout row, String text) {
-        TextView button = new TextView(this);
+    private Label button(LinearLayout row, String text, int height) {
+        Label button = new Label(this, Label.CENTER, 16);
         button.setText(text);
-        button.setTextSize(16);
         button.setTextColor(WHITE);
-        button.setGravity(Gravity.CENTER);
         GradientDrawable box = new GradientDrawable();
         box.setColor(0xFF2A2F32);
-        box.setStroke(Math.max(1, px(1)), 0xFF5F6368);
+        box.setStroke(Math.max(1, px(1)), LINE);
         box.setCornerRadius(px(4));
         button.setBackground(box);
         Bounce.on(button);
-        addTo(row, button, px(44), row.getChildCount() == 0 ? 2 : 1);
+        addTo(row, button, height, row.getChildCount() == 0 ? 2 : 1);
         return button;
     }
 
+    /** Lines of 36 dp. The room above the first and below the last text does not count. */
+    private LinearLayout group() {
+        LinearLayout group = new LinearLayout(this);
+        group.setOrientation(LinearLayout.VERTICAL);
+        group.setClipChildren(false);
+        add(group, ViewGroup.LayoutParams.WRAP_CONTENT, 0);
+        int extra = (px(36) - new Label(this, Label.LEFT, 16).cap()) / 2;
+        LinearLayout.LayoutParams place = (LinearLayout.LayoutParams) group.getLayoutParams();
+        place.topMargin = -extra;
+        place.bottomMargin = -extra;
+        return group;
+    }
+
     /** A line that can be turned on and off. */
-    private TextView option() {
-        TextView option = new TextView(this);
-        option.setTextSize(16);
-        option.setGravity(Gravity.CENTER_VERTICAL);
+    private Label option(LinearLayout group) {
+        Label option = new Label(this, Label.LEFT, 16);
         Bounce.on(option);
-        add(option, ViewGroup.LayoutParams.MATCH_PARENT, px(38), 0);
+        group.addView(option, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(36)));
         return option;
     }
 
     /** The option to move cards. After a move, an icon behind it puts them back. */
-    private void moving() {
+    private void moving(LinearLayout group) {
         LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.TOP); // Lines up the baselines.
-        add(row, ViewGroup.LayoutParams.MATCH_PARENT, px(38), 0);
-        move = option();
-        page.removeView(move);
+        row.setBaselineAligned(false);
+        row.setClipChildren(false);
+        group.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(36)));
+        move = new Label(this, Label.LEFT, 16);
+        Bounce.on(move);
         move.setOnClickListener(v -> {
             store.setMoves(!store.moves());
             refresh();
         });
-        row.addView(move, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, px(38)));
+        row.addView(move, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, px(36)));
         reset = new ImageView(this);
         reset.setImageResource(R.drawable.ic_reset);
         reset.setContentDescription(t("Put the cards back in the usual order", "Kembalikan urutan kartu"));
-        reset.setPadding(px(6), 0, px(10), px(10)); // The icon is 28 dp, and a finger can hit more.
-        reset.setBaseline(px(28 * 20.4f / 24)); // The bottom of the arrow stands on the line of the text.
+        reset.setPadding(px(6), 0, px(10), px(8)); // The icon is 28 dp, and a finger can hit more.
         reset.setOnClickListener(v -> {
             store.forgetOrder();
             refresh();
         });
         Bounce.on(reset);
-        LinearLayout.LayoutParams place = new LinearLayout.LayoutParams(px(44), px(38));
+        // The bottom of the arrow stands on the line of the text.
+        reset.setTranslationY(Math.round((px(36) + move.cap()) / 2f) - px(28 * 20.4f / 24));
+        LinearLayout.LayoutParams place = new LinearLayout.LayoutParams(px(44), px(36));
         // Four spaces after the text. The icon has 6 and 4.2 dp of its own room at the left.
         place.leftMargin = Math.round(move.getPaint().measureText("    ")) - px(10.2f);
         row.addView(reset, place);
     }
 
-    private static void set(TextView option, String text, boolean on) {
-        option.setText(text + (on ? t(": On", ": Aktif") : t(": Off", ": Nonaktif")));
+    private static void set(Label option, String text, boolean on) {
+        option.show(text + (on ? t(": On", ": Aktif") : t(": Off", ": Nonaktif")));
         option.setTextColor(on ? SwitchView.GREEN : WHITE);
     }
 
@@ -304,27 +296,27 @@ public class SettingsActivity extends Activity {
         set(show, t("Show password and key", "Tampilkan kata sandi dan kunci"), shown);
         set(keep, t("Keep password on this phone", "Simpan kata sandi di ponsel ini"), keeps);
         password.setHint(store.hasPassword() ? t("Kept, encrypted", "Tersimpan, terenkripsi") : "");
-        bypassKey.setHint(store.hasBypassKey() ? t("Kept, encrypted", "Tersimpan, terenkripsi") : t("Only for the swipe", "Hanya untuk geser"));
+        bypassKey.setHint(store.hasBypassKey() ? t("Kept, encrypted", "Tersimpan, terenkripsi") : t("Only for the swipe", "Hanya untuk menggeser kartu"));
         for (View view : new View[] {address, user, password, base, bypassKey, show, keep, connect}) {
             boolean usable = !locked && !(busy && view == connect);
             view.setEnabled(usable);
             view.setAlpha(usable ? 1 : 0.45f);
         }
         set(fit, t("Fit cards to the screen", "Paskan kartu ke layar"), store.fits());
-        set(move, t("Hold a card to move it", "Tahan kartu untuk memindahkan"), store.moves());
+        set(move, t("Hold a card to move it", "Tahan untuk memindahkan kartu"), store.moves());
         reset.setVisibility(store.hasOrder() ? View.VISIBLE : View.INVISIBLE);
+        set(edge, t("Dark edge on switches", "Tepi gelap pada sakelar"), store.hasEdge());
         set(more, t("Show signal and last update", "Tampilkan sinyal dan pembaruan"), store.showsMore());
         String chosen = store.language();
-        language.setText(t("Language: ", "Bahasa: ")
+        language.show(t("Language: ", "Bahasa: ")
                 + languages()[chosen.equals(T.ENGLISH) ? 1 : chosen.equals(T.INDONESIAN) ? 2 : 0]);
         language.setTextColor(WHITE);
-        lock.setText(locked ? t("Unlock", "Buka") : t("Lock", "Kunci"));
+        lock.show(locked ? t("Unlock", "Buka kunci") : t("Lock", "Kunci"));
     }
 
     private void say(String text, int color) {
-        message.setText(text);
+        message.show(text);
         message.setTextColor(color);
-        message.setVisibility(View.VISIBLE);
     }
 
     private void ping() {
@@ -341,15 +333,12 @@ public class SettingsActivity extends Activity {
         }
         int ssh = port;
         ping.setEnabled(false);
-        pingText.setVisibility(View.VISIBLE);
-        pingText.setTextColor(GRAY);
-        pingText.setText(t("Pinging ", "Ping ke ") + host + "...");
+        say(t("Pinging ", "Ping ke ") + host + "...", GRAY);
         new Thread(() -> {
             String result = Ping.run(host, ssh);
             main.post(() -> {
                 ping.setEnabled(true);
-                pingText.setText(result);
-                pingText.setTextColor(result.endsWith(t(": open", ": terbuka")) ? GOOD : BAD);
+                say(result, result.endsWith(Ping.open()) ? GOOD : BAD);
             });
         }).start();
     }
@@ -360,7 +349,7 @@ public class SettingsActivity extends Activity {
         String newBase = base.getText().toString().trim().replaceAll("/+$", "");
         String secret = password.getText().toString();
         if (newAddress.isEmpty() || newUser.isEmpty() || newBase.isEmpty()) {
-            say(t("Fill in the address, user and topic", "Isi alamat, pengguna dan topik"), WARN);
+            say(t("Fill in the address, user and topic", "Isi alamat, pengguna, dan topik"), WARN);
             return;
         }
         store.setPi(newAddress, newUser, newBase);
@@ -389,25 +378,26 @@ public class SettingsActivity extends Activity {
             boolean kept = problem != null || secret.isEmpty() || !keeps || store.keepPassword(secret);
             IOException result = problem;
             int key = problem != null ? Bypass.KEY_NOT_CHECKED : Bypass.checkKey(store);
-            String more = !keyKept ? t("\nThis phone cannot encrypt the bypass key, so it is not kept", "\nPonsel ini tidak bisa mengenkripsi kunci bypass, jadi tidak disimpan")
-                    : key == Bypass.KEY_RIGHT ? t("\nThe bypass key is right", "\nKunci bypass benar")
-                    : key == Bypass.KEY_WRONG ? t("\nThe bypass key is wrong", "\nKunci bypass salah")
-                    : store.hasBypassKey() ? t("\nThe bypass key could not be checked", "\nKunci bypass tidak bisa diperiksa") : "";
+            String text = !keyKept ? t("Connected, but the key is not kept", "Terhubung, tetapi kunci tidak disimpan")
+                    : !kept ? t("Connected, but the password is not kept", "Terhubung, tetapi kata sandi tidak disimpan")
+                    : key == Bypass.KEY_RIGHT ? t("Connected, the bypass key is right", "Terhubung, kunci bypass benar")
+                    : key == Bypass.KEY_WRONG ? t("Connected, the bypass key is wrong", "Terhubung, kunci bypass salah")
+                    : store.hasBypassKey() ? t("Connected, bypass key not checked", "Terhubung, kunci bypass belum diperiksa")
+                    : t("Connected", "Terhubung");
             boolean fine = keyKept && (key == Bypass.KEY_RIGHT || !store.hasBypassKey());
-            main.post(() -> done(result, secret.isEmpty(), kept, more, fine));
+            main.post(() -> done(result, secret.isEmpty(), kept, text, fine));
         }).start();
     }
 
-    private void done(IOException problem, boolean noPassword, boolean kept, String more, boolean fine) {
+    private void done(IOException problem, boolean noPassword, boolean kept, String text, boolean fine) {
         if (isDestroyed()) {
             return;
         }
         busy = false;
         if (problem == null) {
             password.setText("");
-            say((kept ? t("Connected. Go back to see the devices", "Terhubung. Kembali untuk melihat perangkat")
-                    : t("Connected, but this phone cannot encrypt the password, so it is not kept", "Terhubung, tetapi ponsel ini tidak bisa mengenkripsi kata sandi, jadi tidak disimpan")) + more,
-                    kept && fine ? GOOD : WARN);
+            store.countSignIn();
+            say(text, kept && fine ? GOOD : WARN);
             refresh();
             return;
         }
@@ -420,7 +410,7 @@ public class SettingsActivity extends Activity {
         say(problem.getMessage(), BAD);
         if (known != null && known.otherPi) {
             new AlertDialog.Builder(this).setTitle(t("Another computer answers", "Komputer lain menjawab"))
-                    .setMessage(t("The identity at this address is not the one from before. Go on only "
+                    .setMessage(t("The identity at this address is not the same as before. Go on only "
                             + "if you installed the Pi again or replaced it.",
                             "Identitas di alamat ini berbeda dari sebelumnya. Lanjutkan hanya jika Anda "
                             + "memasang ulang atau mengganti Pi."))
@@ -439,7 +429,7 @@ public class SettingsActivity extends Activity {
                             "Jalankan satu perintah di komputer yang sudah bisa masuk ke Pi. Perintah itu "
                             + "menambahkan kunci ponsel ini dan tidak berisi rahasia. Lalu tekan Simpan dan "
                             + "hubungkan di sini, tanpa kata sandi.\n\nJika Pi dilindungi dari penulisan, "
-                            + "buka dulu, atau Pi melupakan kunci itu saat dinyalakan ulang."))
+                            + "buka dulu perlindungannya, atau Pi melupakan kunci itu saat dinyalakan ulang."))
                     .setPositiveButton(t("Send command", "Kirim perintah"), (d, w) -> startActivity(Intent.createChooser(
                             new Intent(Intent.ACTION_SEND).setType("text/plain")
                                     .putExtra(Intent.EXTRA_TEXT, command), t("Send command", "Kirim perintah"))))

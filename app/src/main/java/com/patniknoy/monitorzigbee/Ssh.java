@@ -41,6 +41,8 @@ class Ssh {
     static final String MOSQUITTO = "127.0.0.1";
     static final int MOSQUITTO_PORT = 1883;
     private static final int TIMEOUT = 8000;
+    private static final String MACS = "hmac-sha2-256-etm@openssh.com,hmac-sha2-256,"
+            + "hmac-sha2-512-etm@openssh.com,hmac-sha2-512";
 
     private final Store store;
     private boolean otherPi;
@@ -116,7 +118,7 @@ class Ssh {
             }
         }
         if (exec.getExitStatus() != 0) {
-            throw new Problem(t("The password is right, but the key could not be saved on the Pi", "Kata sandi benar, tetapi kunci tidak bisa disimpan di Pi"), true, false, false);
+            throw new Problem(t("The key could not be saved on the Pi", "Kunci tidak bisa disimpan di Pi"), true, false, false);
         }
     }
 
@@ -171,7 +173,7 @@ class Ssh {
             channel.connect(TIMEOUT);
             return channel;
         } catch (JSchException e) {
-            throw new Problem(t("Connected to the Pi, but Mosquitto does not answer", "Terhubung ke Pi, tetapi Mosquitto tidak menjawab"), false, false, false);
+            throw new Problem(t("Mosquitto does not answer", "Mosquitto tidak menjawab"), false, false, false);
         }
     }
 
@@ -189,6 +191,13 @@ class Ssh {
         session.setConfig("server_host_key", "ecdsa-sha2-nistp256,rsa-sha2-512,rsa-sha2-256");
         session.setConfig("cipher.c2s", "aes128-ctr,aes256-ctr");
         session.setConfig("cipher.s2c", "aes128-ctr,aes256-ctr");
+        // The APK holds only what is named here. See proguard.pro.
+        session.setConfig("mac.c2s", MACS);
+        session.setConfig("mac.s2c", MACS);
+        session.setConfig("CheckCiphers", "");
+        session.setConfig("CheckKexes", "");
+        session.setConfig("CheckSignatures", "");
+        session.setConfig("PubkeyAcceptedAlgorithms", "ecdsa-sha2-nistp256");
         session.setConfig("StrictHostKeyChecking", "yes");
         session.setConfig("PreferredAuthentications",
                 password == null ? "publickey" : "password,keyboard-interactive");
@@ -206,25 +215,24 @@ class Ssh {
     private Problem explain(JSchException e, boolean withPassword) {
         String text = String.valueOf(e.getMessage());
         if (otherPi) {
-            return new Problem(t("Another computer answers at this address", "Komputer lain menjawab di alamat ini"), true, true, false);
+            return new Problem(t("Another computer answers here", "Komputer lain menjawab di sini"), true, true, false);
         }
         if (text.startsWith("Auth ") || text.contains("authentication failures")) {
             if (!withPassword) {
-                return new Problem(t("The Pi does not know this phone (any more). Sign in again in Settings", "Pi tidak (lagi) mengenal ponsel ini. Masuk lagi di Pengaturan"),
+                return new Problem(t("Sign in again in Settings", "Masuk lagi di Pengaturan"),
                         true, false, false);
             }
             // The message ends with what the Pi accepts, such as: for methods 'publickey,password'
             if (text.contains("methods '") && !text.contains("password") && !text.contains("keyboard")) {
-                return new Problem(t("This Pi accepts only keys, no passwords", "Pi ini hanya menerima kunci SSH, bukan kata sandi"), true, false, true);
+                return new Problem(t("The Pi accepts only SSH keys", "Pi hanya menerima kunci SSH"), true, false, true);
             }
-            return new Problem(t("The Pi refused this password for user ", "Pi menolak kata sandi ini untuk pengguna ") + store.user()
-                    + t(". Use Show password to check it", ". Periksa dengan Tampilkan kata sandi"), true, false, false);
+            return new Problem(t("Wrong password for ", "Kata sandi salah untuk ") + store.user(), true, false, false);
         }
         if (text.contains("Algorithm negotiation")) {
-            return new Problem(t("The SSH of the Pi is too old or too new for this app", "SSH di Pi terlalu lama atau terlalu baru untuk aplikasi ini"), false, false, false);
+            return new Problem(t("The SSH version of the Pi does not fit", "Versi SSH di Pi tidak cocok"), false, false, false);
         }
         if (e.getCause() instanceof IOException || text.contains("timeout") || text.contains("UnknownHost")) {
-            return new Problem(t("The Pi does not answer. Check the address and the Wi-Fi", "Pi tidak menjawab. Periksa alamat dan Wi-Fi"), false, false, false);
+            return new Problem(t("The Pi does not answer. Check the Wi-Fi", "Pi tidak menjawab. Periksa Wi-Fi"), false, false, false);
         }
         return new Problem("SSH: " + text, false, false, false);
     }

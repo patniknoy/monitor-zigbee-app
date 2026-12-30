@@ -37,6 +37,7 @@ class Bypass {
     private static final long PRESSED_ASK_MILLIS = 1500; // Until the light did something.
     private static final long PATIENCE_MILLIS = 40_000; // After this, an answer is too old.
     private static final long JITTER_MILLIS = 400;
+    private static final long FIRST_ANSWER_MILLIS = 10_000;
     private static final long PRESS_MILLIS = 17_000; // The Pi tries 3 times, 5 seconds apart.
     /**
      * The Pi turns the light off only after the first minute. It does not tell that time, so it comes
@@ -64,6 +65,21 @@ class Bypass {
     Bypass(Store store, Listener listener) {
         this.store = store;
         this.listener = listener;
+        String[] last = store.prefs.getString("timer", "").split("\\|");
+        long left = last.length < 2 ? 0 : Long.parseLong(last[1]) - System.currentTimeMillis();
+        if (left > 0) { // Still running, as far as the phone knows. The first answer comes soon.
+            long now = SystemClock.elapsedRealtime();
+            mode = last[0];
+            end = now + left;
+            answered = now - PATIENCE_MILLIS + FIRST_ANSWER_MILLIS;
+        }
+    }
+
+    /** Remembers the timer for the next start. */
+    void save() {
+        long now = SystemClock.elapsedRealtime();
+        store.prefs.edit().putString("timer", isKnown(now) && end > now
+                ? mode + "|" + (System.currentTimeMillis() + end - now) : "").apply();
     }
 
     void start() {
@@ -143,21 +159,23 @@ class Bypass {
         return isOn(now) ? Math.max(0, end - now - (BYPASS_MILLIS - FIRST_MILLIS)) : 0;
     }
 
-    /** What the Pi will do with the light, or null if there is nothing to say. */
-    String text(long now) {
-        if (!isKnown(now)) {
-            return null;
-        }
+    /** What the Pi will do with the light. */
+    String word() {
         switch (mode) {
             case "bypass":
-                return "Bypass " + Device.clock(end - now + 999);
+                return "Bypass";
             case "countdown":
-                return t("OFF in ", "MATI dalam ") + Device.clock(end - now + 999);
+                return t("OFF in", "MATI dalam");
             case "retry":
-                return t("Turning OFF again", "Mencoba MATI lagi");
+                return t("Trying to turn OFF again", "Mencoba mematikan lagi");
             default:
-                return null;
+                return "";
         }
+    }
+
+    /** And when. */
+    String time(long now) {
+        return mode.equals("bypass") || mode.equals("countdown") ? Device.clock(end - now + 999) : "";
     }
 
     /** Presses the button of the light timer. */
@@ -167,12 +185,12 @@ class Bypass {
         }
         long wait = waitLeft(SystemClock.elapsedRealtime());
         if (wait > 0) { // Nothing is sent.
-            listener.onBypassSaid(t("Too early: swipe again after ", "Terlalu cepat: geser lagi setelah ") + (wait + 999) / 1000 + t(" seconds to turn it off", " detik untuk mematikan"));
+            listener.onBypassSaid(t("Too early: wait ", "Terlalu cepat: tunggu ") + (wait + 999) / 1000 + t(" seconds", " detik"));
             return;
         }
         String key = store.bypassKey();
         if (key == null) {
-            listener.onBypassSaid(t("Type the bypass key in Settings first", "Ketik dulu kunci bypass di Pengaturan"));
+            listener.onBypassSaid(t("Type the bypass key in Settings", "Ketik kunci bypass di Pengaturan"));
             return;
         }
         boolean before = isOn(SystemClock.elapsedRealtime());
@@ -194,8 +212,8 @@ class Bypass {
         if (code != 200) {
             pressed = false;
             listener.onBypassSaid(code == 403 ? t("The bypass key is wrong", "Kunci bypass salah")
-                    : code == 0 ? t("Node-RED on the Pi does not answer", "Node-RED di Pi tidak menjawab")
-                    : t("Node-RED has no light timer: ", "Node-RED tidak punya timer lampu: ") + code);
+                    : code == 0 ? t("Node-RED does not answer", "Node-RED tidak menjawab")
+                    : t("Node-RED has no light timer", "Node-RED tanpa timer lampu"));
             return;
         }
         pressTime = SystemClock.elapsedRealtime();
@@ -213,7 +231,7 @@ class Bypass {
         } else if (isOn(now) && !wasBypass) {
             text = t("Bathroom ON ", "Bathroom NYALA ") + (end - now + 59_999) / 60_000 + t(" min", " menit");
         } else if (now - pressTime > PRESS_MILLIS) {
-            text = wasBypass ? t("Bathroom is still ON", "Bathroom masih NYALA") : t("Bathroom: no answer", "Bathroom: tidak ada jawaban");
+            text = wasBypass ? t("Bathroom is still ON", "Bathroom masih NYALA") : t("Bathroom: no answer", "Bathroom tak menjawab");
         }
         if (text != null) {
             pressed = false;

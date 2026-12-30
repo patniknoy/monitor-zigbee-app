@@ -1,0 +1,110 @@
+package com.patniknoy.monitorzigbee;
+
+import static com.patniknoy.monitorzigbee.T.t;
+
+import android.animation.ArgbEvaluator;
+import android.animation.ValueAnimator;
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Typeface;
+import android.view.View;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.animation.OvershootInterpolator;
+
+/** A green or dark switch with On or Off in it. The knob bounces when it arrives. */
+class SwitchView extends View {
+
+    static final int GREEN = 0xFF00C838;
+    private static final int DARK = 0xFF4A5054;
+
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+    private final ArgbEvaluator colors = new ArgbEvaluator();
+    private final float dp;
+    private Boolean on;
+    private boolean waits;
+    private boolean drawn;
+    private float knob = 0.5f; // 0 is off, 1 is on, and the middle is waiting or not known.
+    private ValueAnimator move;
+
+    SwitchView(Context context) {
+        super(context);
+        dp = getResources().getDisplayMetrics().density;
+        paint.setTypeface(Typeface.DEFAULT_BOLD);
+        paint.setTextSize(16 * dp);
+        setClickable(true);
+        setFocusable(true);
+        Bounce.on(this);
+    }
+
+    void show(Boolean on, boolean waits, String label) {
+        if (this.waits != waits || (on == null ? this.on != null : !on.equals(this.on))) {
+            this.on = on;
+            this.waits = waits;
+            moveTo(waits || on == null ? 0.5f : on ? 1 : 0);
+        }
+        String text = label + (on == null ? t(": not known", ": belum diketahui") : on ? t(": on", ": nyala") : t(": off", ": mati"));
+        if (!text.contentEquals(getContentDescription() == null ? "" : getContentDescription())) {
+            setContentDescription(text);
+        }
+    }
+
+    private void moveTo(float place) {
+        if (move != null) {
+            move.cancel();
+        }
+        if (!drawn) { // Nothing to see yet.
+            knob = place;
+            invalidate();
+            return;
+        }
+        move = ValueAnimator.ofFloat(knob, place);
+        move.setDuration(380);
+        move.setInterpolator(new OvershootInterpolator(2.5f));
+        move.addUpdateListener(a -> {
+            knob = (float) a.getAnimatedValue();
+            invalidate();
+        });
+        move.start();
+    }
+
+    @Override
+    public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+        super.onInitializeAccessibilityNodeInfo(info);
+        info.setClassName("android.widget.Switch");
+        info.setCheckable(true);
+        info.setChecked(Boolean.TRUE.equals(on));
+    }
+
+    @Override
+    protected void onMeasure(int width, int height) {
+        // Higher than it looks, so that a finger hits it easily.
+        setMeasuredDimension(Math.round(72 * dp), Math.round(38 * dp));
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        drawn = true;
+        float w = getWidth();
+        float middle = getHeight() / 2f;
+        float r = 14 * dp;
+        float place = Math.max(0, Math.min(1, knob));
+        int alpha = waits ? 150 : 255;
+        paint.setColor((int) colors.evaluate(place, DARK, GREEN));
+        paint.setAlpha(alpha);
+        canvas.drawRoundRect(0, middle - r, w, middle + r, r, r, paint);
+        if (!waits && on != null) {
+            paint.setColor(on ? 0xFF000000 : 0xFFFFFFFF);
+            String text = on ? "On" : "Off";
+            // In the middle of the part beside the knob.
+            float center = on ? (w - 2 * r) / 2 + 2 * dp : 2 * r + (w - 2 * r) / 2 - 2 * dp;
+            canvas.drawText(text, center - paint.measureText(text) / 2,
+                    middle - (paint.ascent() + paint.descent()) / 2, paint);
+        }
+        // It goes a little too far and comes back, but never outside of the switch.
+        float x = Math.max(r - 2 * dp, Math.min(w - r + 2 * dp, r + knob * (w - 2 * r)));
+        paint.setColor(0xFFFFFFFF);
+        paint.setAlpha(alpha);
+        canvas.drawCircle(x, middle, r - 3 * dp, paint);
+    }
+}

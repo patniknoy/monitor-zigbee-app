@@ -1,0 +1,71 @@
+plugins {
+    id 'com.android.application'
+}
+
+// The newest version in the change log. GitHub Actions uses the same.
+def appVersion = (file('../CHANGELOG.md').text =~ /(?m)^## (\d+\.\d+\.\d+)/)[0][1]
+def buildDay = { String language ->
+    def format = new java.text.SimpleDateFormat('EEEE, d MMMM yyyy', new Locale(language))
+    format.timeZone = TimeZone.getTimeZone('Asia/Jakarta')
+    return format.format(new Date())
+}
+
+android {
+    namespace 'com.patniknoy.monitorzigbee'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.patniknoy.monitorzigbee'
+        minSdk 26
+        targetSdk 34
+        // GitHub Actions passes both. The code never restarts, so updates always install.
+        versionCode((System.getenv('BUILD_NUMBER') ?: '1').toInteger())
+        versionName appVersion
+        // Such as: DTA build 1.0.1 Wednesday, 30 December 2026
+        buildConfigField 'String', 'BUILD_TEXT', "\"DTA build ${appVersion} ${buildDay('en')}\""
+        buildConfigField 'String', 'BUILD_TEXT_ID', "\"DTA build ${appVersion} ${buildDay('in')}\""
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard.pro'
+            signingConfig signingConfigs.debug
+            vcsInfo.include false
+        }
+    }
+
+    buildFeatures.buildConfig = true
+
+    dependenciesInfo {
+        includeInApk false
+        includeInBundle false
+    }
+
+    packagingOptions {
+        resources.excludes += 'META-INF/**'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    testOptions {
+        unitTests.includeAndroidResources = true
+        unitTests.all {
+            maxHeapSize = '2g'
+            testLogging {
+                showStandardStreams = true
+                exceptionFormat = 'full'
+            }
+        }
+    }
+}
+
+dependencies {
+    implementation 'com.github.mwiede:jsch:0.2.21' // SSH
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.14.1'
+}

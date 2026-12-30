@@ -1,0 +1,189 @@
+"""Uses the app on an emulator like a person: signs in, reads, switches and locks."""
+import os
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+
+APP = "com.patniknoy.monitorzigbee"
+SHOTS = "shots"
+
+
+def adb(*args):
+    return subprocess.run(["adb", *args], capture_output=True, text=True).stdout
+
+
+def nodes():
+    adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
+    try:
+        return list(ET.fromstring(adb("shell", "cat", "/sdcard/ui.xml")).iter("node"))
+    except ET.ParseError:
+        return []
+
+
+def words(node):
+    return node.get("text", "") + "|" + node.get("content-desc", "")
+
+
+def find(text, tries=20):
+    for turn in range(tries):
+        now = nodes()
+        for node in now:
+            if text in words(node):
+                return node
+        if any("|IP address" in words(n) or "|Alamat IP" in words(n) or "base topic" in words(n) or "DTA build" in words(n) for n in now):
+            # Settings may be longer than the screen: look lower, then higher.
+            adb("shell", "input", "swipe", "20", "1300", "20", "500" if turn % 6 < 3 else "2000", "300")
+        time.sleep(1)
+    shot("failed")
+    print("On the screen:", [words(n) for n in now if words(n) != "|"])
+    sys.exit(f"NOT FOUND: {text}")
+
+
+def tap(text, tries=20):
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", find(text, tries).get("bounds")))
+    adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+    time.sleep(1)
+
+
+def type_in(field, text):
+    tap(field)
+    adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
+    adb("shell", "input", "keyevent", *["67"] * 20)
+    adb("shell", "input", "text", text)
+    adb("shell", "input", "keyevent", "KEYCODE_ESCAPE")
+    time.sleep(1)
+
+
+def front():
+    """What is on the screen: the name of the activity."""
+    found = re.search(r"mResumedActivity.*?/\.?(\w+)", adb("shell", "dumpsys", "activity", "activities"))
+    return found.group(1) if found else ""
+
+
+def back_to_cards():
+    for _ in range(3):  # The first one may only close the keyboard.
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        time.sleep(2)
+        if front() == "MainActivity":
+            return
+
+
+def tap_at(x, y):
+    """In dp. The text of the cards changes every second, so uiautomator cannot read them."""
+    adb("shell", "input", "tap", str(round(x * DP)), str(round(y * DP)))
+    time.sleep(2)
+
+
+def check(name, good):
+    print("OK:" if good else "WRONG:", name, flush=True)
+    if not good:
+        failed.append(name)
+
+
+def sent():
+    with open("zigbee.log") as file:
+        return file.read()
+
+
+failed = []
+
+
+def shot(name):
+    os.makedirs(SHOTS, exist_ok=True)
+    with open(f"{SHOTS}/{name}.png", "wb") as file:
+        file.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
+
+
+adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")  # A slow emulator shows its own.
+time.sleep(20)
+adb("install", "-r", sys.argv[1])
+adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
+find("Open Settings to sign in")
+tap("|Settings")
+type_in("|IP address", "10.0.2.2")
+tap("Ping|")
+print("OK: ping says:", words(find("SSH port 22: open")).replace("\n", ", "))
+find("Keep password on this phone: On")
+type_in("|Password", os.environ["TEST_PASSWORD"])
+type_in("|Bypass key", "Test1234")
+tap("Save and connect")
+find("The bypass key is right")
+print("OK: signed in")
+back_to_cards()
+time.sleep(8)
+check("the cards are open", front() == "MainActivity")
+shot("connected")
+DP = int(re.findall(r"\d+", adb("shell", "wm", "density"))[-1]) / 160
+WIDE = int(re.findall(r"\d+", adb("shell", "wm", "size"))[-2]) / DP
+ROW, FIRST = 82, 67  # The height of a card without a meter, and where the first one starts.
+before = sent().count("set Dining room")
+tap_at(WIDE - 48, FIRST + 2 * ROW + 55)
+check("Dining room switches", sent().count("set Dining room") == before + 1)
+tap_at(WIDE - 48, FIRST + 3 * ROW + 55)
+check("Bathroom right switches", 'set Bathroom {"state_right":"ON"}' in sent())
+shot("switched")
+
+
+def swipe_bathroom():
+    y = str(round((FIRST + 3 * ROW + 20) * DP))
+    adb("shell", "input", "swipe", str(round(80 * DP)), y, str(round(260 * DP)), y, "300")
+    time.sleep(4)
+
+
+swipe_bathroom()
+check("a swipe starts the bypass", sent().count("button3 True") == 1)
+shot("bypass")
+swipe_bathroom()
+check("too early: a swipe sends nothing", sent().count("button3 True") == 1)
+shot("tooearly")
+time.sleep(60)
+shot("green")
+swipe_bathroom()
+check("after a minute a swipe stops the bypass", sent().count("button3 True") == 2)
+shot("bypassoff")
+tap_at(92, FIRST + ROW + 55)
+check("Bedroom 2 left is asked", 'set Bedroom 2 {"state_left":"OFF"}' in sent())
+time.sleep(4)
+shot("noanswer")
+time.sleep(5)
+shot("problem-phone")
+tap_at(WIDE - 47, FIRST + 21)
+shot("details")
+adb("shell", "input", "keyevent", "KEYCODE_BACK")
+time.sleep(1)
+
+tap_at(WIDE - 24, 44)
+check("Settings open", front() == "SettingsActivity")
+tap("Lock|")
+find("Unlock|")
+check("locked: the address cannot be changed", find("|IP address").get("enabled") == "false")
+# The version is lower on the page.
+print("OK: version:", words(find("DTA build")))
+back_to_cards()
+
+# The Pi restarts and forgets the key, because its SD card is write-protected.
+subprocess.run(["sudo", "rm", "/home/pi/.ssh/authorized_keys"], check=True)
+adb("shell", "am", "force-stop", APP)
+adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
+time.sleep(10)
+shot("afterrestart")
+before = sent().count("set Dining room")
+tap_at(WIDE - 48, FIRST + 2 * ROW + 55)
+check("connects by itself after the Pi forgot the key", sent().count("set Dining room") == before + 1)
+tap_at(WIDE - 24, 44)
+tap("Unlock|")
+find("Lock|")
+tap("Language: Same as the phone")
+tap("Indonesia|")
+find("Alamat IP|")
+back_to_cards()
+time.sleep(8)
+shot("indonesia-phone")
+check("the cards open again in Indonesian", front() == "MainActivity")
+crash = adb("logcat", "-d", "-b", "crash")
+check("no crash", APP not in crash)
+if APP in crash:
+    print(crash)
+sys.exit("WRONG: " + ", ".join(failed) if failed else 0)

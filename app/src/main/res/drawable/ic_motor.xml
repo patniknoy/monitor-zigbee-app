@@ -1,0 +1,8 @@
+<!-- As big as it is shown, 32 x 24, so that every line is straight and sharp. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="32dp" android:height="24dp"
+    android:viewportWidth="32" android:viewportHeight="24">
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M8,7 H24 V19 H8 Z M12,7 V3 H20 V7 M12,11 V15 M16,11 V15 M20,11 V15 M8,13 H4 M4,10 V16 M24,13 H28 M28,10 V16 M11,19 V22 M21,19 V22" />
+</vector>

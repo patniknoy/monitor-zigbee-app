@@ -1,0 +1,278 @@
+package com.patniknoy.monitorzigbee;
+
+import static com.patniknoy.monitorzigbee.T.t;
+
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+
+/**
+ * The timer and the 45 minutes bypass of the right light of the bathroom. Node-RED on the Pi does the
+ * work, with the two addresses in the README. Asking sends nothing over Zigbee.
+ */
+class Bypass {
+
+    interface Listener {
+        /** What really happened after a swipe. */
+        void onBypassSaid(String text);
+    }
+
+    static final int KEY_RIGHT = 1;
+    static final int KEY_WRONG = 0;
+    static final int KEY_NOT_CHECKED = -1;
+
+    private static final int PORT = 1880;
+    private static final int TIMEOUT = 2500;
+    /** The phone counts the seconds itself, so the Pi is asked only now and then. */
+    private static final long ASK_MILLIS = 15_000;
+    private static final long PRESSED_ASK_MILLIS = 1500; // Until the light did something.
+    private static final long PATIENCE_MILLIS = 40_000; // After this, an answer is too old.
+    private static final long JITTER_MILLIS = 400;
+    private static final long PRESS_MILLIS = 17_000; // The Pi tries 3 times, 5 seconds apart.
+    /**
+     * The Pi turns the light off only after the first minute. It does not tell that time, so it comes
+     * from the time left. These are bypassMax and pressOff in your Node-RED flow:
+     * change them here too. A second extra, because the answers of the Pi take a moment.
+     */
+    private static final long BYPASS_MILLIS = 45 * 60_000;
+    private static final long FIRST_MILLIS = 61_000;
+
+    private final Store store;
+    private final Listener listener;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private volatile boolean closed;
+    private Thread asker;
+    private final Runnable ask = this::askNow;
+
+    // Only used on the main thread. Times are in elapsedRealtime.
+    private String mode = "";
+    private long end;
+    private long answered = -PATIENCE_MILLIS * 2;
+    private volatile boolean pressed; // Waits for what the light does.
+    private boolean wasBypass;
+    private long pressTime;
+
+    Bypass(Store store, Listener listener) {
+        this.store = store;
+        this.listener = listener;
+    }
+
+    void start() {
+        if (asker != null || closed) {
+            return;
+        }
+        asker = new Thread(() -> {
+            while (!closed) {
+                StringBuilder text = new StringBuilder();
+                long start = SystemClock.elapsedRealtime();
+                int code = open(store, "/light-timer", "GET", null, text);
+                long now = SystemClock.elapsedRealtime();
+                if (code == 200) {
+                    main.post(() -> {
+                        if (!closed) {
+                            answer(text.toString(), now, now - start);
+                        }
+                    });
+                }
+                try {
+                    Thread.sleep(pressed ? PRESSED_ASK_MILLIS : ASK_MILLIS);
+                } catch (InterruptedException e) {
+                    // Closed, or something to ask at once.
+                }
+            }
+        }, "bypass");
+        asker.setDaemon(true);
+        asker.start();
+    }
+
+    void close() {
+        closed = true;
+        askNow();
+    }
+
+    /** The light changed. Node-RED gets a moment to see it too. */
+    void askSoon() {
+        main.removeCallbacks(ask);
+        main.postDelayed(ask, 700);
+    }
+
+    private void askNow() {
+        if (asker != null) {
+            asker.interrupt();
+        }
+    }
+
+    /** Takes over what the Pi said. The answer was on its way for half of the trip time. */
+    void answer(String text, long now, long trip) {
+        try {
+            JSONObject json = new JSONObject(text);
+            String newMode = json.getString("mode");
+            long newEnd = now + json.getLong("left") - trip / 2;
+            // The trip time changes a little each time, which must not make the seconds uneven.
+            if (Math.abs(newEnd - end) > JITTER_MILLIS) {
+                end = newEnd;
+            }
+            mode = newMode;
+            answered = now;
+        } catch (JSONException e) {
+            return; // Not our part of Node-RED.
+        }
+        followPress(now);
+    }
+
+    /** False if Node-RED did not answer lately. */
+    boolean isKnown(long now) {
+        return now - answered <= PATIENCE_MILLIS;
+    }
+
+    boolean isOn(long now) {
+        return isKnown(now) && mode.equals("bypass");
+    }
+
+    /** How long until a swipe can turn it off, or 0 if it can now. */
+    long waitLeft(long now) {
+        return isOn(now) ? Math.max(0, end - now - (BYPASS_MILLIS - FIRST_MILLIS)) : 0;
+    }
+
+    /** What the Pi will do with the light, or null if there is nothing to say. */
+    String text(long now) {
+        if (!isKnown(now)) {
+            return null;
+        }
+        switch (mode) {
+            case "bypass":
+                return "Bypass " + Device.clock(end - now + 999);
+            case "countdown":
+                return t("OFF in ", "MATI dalam ") + Device.clock(end - now + 999);
+            case "retry":
+                return t("Turning OFF again", "Mencoba MATI lagi");
+            default:
+                return null;
+        }
+    }
+
+    /** Presses the button of the light timer. */
+    void press() {
+        if (pressed) {
+            return;
+        }
+        long wait = waitLeft(SystemClock.elapsedRealtime());
+        if (wait > 0) { // Nothing is sent.
+            listener.onBypassSaid(t("Too early: swipe again after ", "Terlalu cepat: geser lagi setelah ") + (wait + 999) / 1000 + t(" seconds to turn it off", " detik untuk mematikan"));
+            return;
+        }
+        String key = store.bypassKey();
+        if (key == null) {
+            listener.onBypassSaid(t("Type the bypass key in Settings first", "Ketik dulu kunci bypass di Pengaturan"));
+            return;
+        }
+        boolean before = isOn(SystemClock.elapsedRealtime());
+        pressed = true;
+        pressTime = SystemClock.elapsedRealtime();
+        wasBypass = before;
+        listener.onBypassSaid("Bathroom...");
+        new Thread(() -> {
+            int code = open(store, "/light-timer/button", "POST", key, null);
+            main.post(() -> {
+                if (!closed) {
+                    sent(code);
+                }
+            });
+        }).start();
+    }
+
+    private void sent(int code) {
+        if (code != 200) {
+            pressed = false;
+            listener.onBypassSaid(code == 403 ? t("The bypass key is wrong", "Kunci bypass salah")
+                    : code == 0 ? t("Node-RED on the Pi does not answer", "Node-RED di Pi tidak menjawab")
+                    : t("Node-RED has no light timer: ", "Node-RED tidak punya timer lampu: ") + code);
+            return;
+        }
+        pressTime = SystemClock.elapsedRealtime();
+        askNow();
+    }
+
+    /** Says what the light really did. Also called every second, for when no answer comes. */
+    void followPress(long now) {
+        if (!pressed) {
+            return;
+        }
+        String text = null;
+        if (wasBypass && isKnown(now) && mode.equals("off")) {
+            text = t("Bathroom OFF", "Bathroom MATI");
+        } else if (isOn(now) && !wasBypass) {
+            text = t("Bathroom ON ", "Bathroom NYALA ") + (end - now + 59_999) / 60_000 + t(" min", " menit");
+        } else if (now - pressTime > PRESS_MILLIS) {
+            text = wasBypass ? t("Bathroom is still ON", "Bathroom masih NYALA") : t("Bathroom: no answer", "Bathroom: tidak ada jawaban");
+        }
+        if (text != null) {
+            pressed = false;
+            listener.onBypassSaid(text);
+        }
+    }
+
+    /** Asks the Pi if the key is right. Not on the main thread. */
+    static int checkKey(Store store) {
+        String key = store.bypassKey();
+        StringBuilder text = new StringBuilder();
+        if (key != null && open(store, "/light-timer", "GET", key, text) == 200) {
+            try {
+                return new JSONObject(text.toString()).getBoolean("key") ? KEY_RIGHT : KEY_WRONG;
+            } catch (JSONException e) {
+                // Not our part of Node-RED.
+            }
+        }
+        return KEY_NOT_CHECKED;
+    }
+
+    /** Returns the code of the answer, or 0 without one, and adds its text. */
+    private static int open(Store store, String path, String method, String key, StringBuilder text) {
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL("http", store.host(), PORT, path).openConnection();
+            connection.setConnectTimeout(TIMEOUT);
+            connection.setReadTimeout(TIMEOUT);
+            connection.setUseCaches(false);
+            connection.setInstanceFollowRedirects(false); // The key goes to the Pi only.
+            // A new connection each time, so a press is never sent again on a broken one.
+            connection.setRequestProperty("Connection", "close");
+            if (key != null) {
+                connection.setRequestProperty("X-Key", key);
+            }
+            if (method.equals("POST")) {
+                connection.setDoOutput(true);
+                connection.setFixedLengthStreamingMode(0);
+                connection.getOutputStream().close();
+            }
+            int code = connection.getResponseCode();
+            if (code == 200 && text != null) {
+                try (InputStream in = connection.getInputStream()) {
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    byte[] buffer = new byte[1024];
+                    for (int count = in.read(buffer); count > 0 && out.size() < 10_000;
+                            count = in.read(buffer)) {
+                        out.write(buffer, 0, count);
+                    }
+                    text.append(out.toString("UTF-8"));
+                }
+            }
+            return code;
+        } catch (IOException | RuntimeException e) {
+            return 0;
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
+            }
+        }
+    }
+}

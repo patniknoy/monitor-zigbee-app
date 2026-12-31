@@ -48,6 +48,7 @@ class Card extends ViewGroup {
     private static final int SIDE = 12;
     private static final int MARGIN = 8; // Above and below.
     private static final int HEAD = 24; // The Details box.
+    private static final float TIME = 32; // The size of the time left.
     /** How far to swipe. */
     private static final int SWIPE = 90;
     /** How long a press may take before the switch shows the old state again. */
@@ -103,7 +104,6 @@ class Card extends ViewGroup {
     private final Listener listener;
     private final int slop;
     private boolean showsMore;
-    private boolean edge;
     private boolean lineAtLeft;
     private int color = BLACK;
     private float downX;
@@ -163,7 +163,7 @@ class Card extends ViewGroup {
         if (device.timed() != null) {
             advice = text(Label.LEFT, 14).bold();
             word = text(Label.RIGHT, 14).bold();
-            time = text(Label.RIGHT, 32).bold().steady();
+            time = text(Label.RIGHT, TIME).bold().steady();
             lines.add(new Line(advice, word, time));
         }
         more = new Line(add(new Label(context, Label.LEFT, 14)), null, add(new Label(context, Label.RIGHT, 14)));
@@ -230,7 +230,28 @@ class Card extends ViewGroup {
             used += note.getMeasuredWidth() + px(8);
         }
         title.measure(MeasureSpec.makeMeasureSpec(Math.max(0, room - used), MeasureSpec.AT_MOST), free);
+        for (Line line : lines) { // With big letters the right side comes first.
+            int right = line.right.getMeasuredWidth() + px(8);
+            if (line.middle != null) {
+                fitTime(room - line.left.getMeasuredWidth() - line.middle.getMeasuredWidth() - px(15), free);
+                right = line.right.getMeasuredWidth() + line.middle.getMeasuredWidth() + px(15);
+            }
+            line.left.measure(MeasureSpec.makeMeasureSpec(Math.max(0, room - right), MeasureSpec.AT_MOST), free);
+        }
         setMeasuredDimension(width, MeasureSpec.getSize(heightSpec));
+    }
+
+    /** The big time gets smaller only if the letters of the phone are so big that it does not fit. */
+    private void fitTime(int room, int free) {
+        if (time.length() == 0) {
+            return;
+        }
+        time.size(TIME);
+        time.measure(free, free);
+        if (time.getMeasuredWidth() > room) {
+            time.size(Math.max(18, TIME * room / time.getMeasuredWidth() - 0.5f));
+            time.measure(free, free);
+        }
     }
 
     private static int exactly(int size) {
@@ -389,8 +410,7 @@ class Card extends ViewGroup {
     // The state
 
     /** What is chosen in Settings. */
-    void choose(boolean showsMore, boolean edge) {
-        this.edge = edge;
+    void choose(boolean showsMore) {
         if (this.showsMore != showsMore) {
             this.showsMore = showsMore;
             more.left.setVisibility(showsMore ? VISIBLE : GONE);
@@ -429,7 +449,7 @@ class Card extends ViewGroup {
         }
         for (int i = 0; i < switches.size(); i++) {
             Device.Switch one = device.switches.get(i);
-            switches.get(i).show(device.isOn(one), one.asked != 0, light && edge, device.title() + " " + one.label());
+            switches.get(i).show(device.isOn(one), one.asked != 0, light, device.title() + " " + one.label());
             switches.get(i).setEnabled(connected);
         }
         if (motor != null) {

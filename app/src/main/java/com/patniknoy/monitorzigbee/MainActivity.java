@@ -17,7 +17,6 @@ import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -49,7 +48,8 @@ public class MainActivity extends Activity implements Link.Listener, Card.Listen
     Bypass bypass;
     private Label status;
     private Label pop;
-    private ScrollView scroll;
+    private GlowScroll scroll;
+    private ImageView reset;
     private Board board;
     private String lastDevices;
     private boolean saysConnected;
@@ -100,9 +100,24 @@ public class MainActivity extends Activity implements Link.Listener, Card.Listen
         // Two spaces after the text. The icon has 8.8 dp of its own room at the left.
         place.leftMargin = Math.round(status.getPaint().measureText("  ")) - px(8.8f);
         bar.addView(settings, place);
+        bar.addView(new View(this), new LinearLayout.LayoutParams(0, 0, 1));
+        reset = new ImageView(this); // As big as the settings icon, and ends where the boxes below it end.
+        reset.setImageResource(R.drawable.ic_reset);
+        reset.setPadding(px(6.8f), around, px(46) - px(6.8f) - px(32), around);
+        reset.setContentDescription(t("Put the cards back in the usual order", "Kembalikan urutan kartu"));
+        reset.setOnClickListener(v -> {
+            store.forgetOrder();
+            board.setOrder(store.sorted(devices()), true);
+            showReset();
+            pop(t("Cards are back in the usual order", "Kartu kembali ke urutan biasa"));
+        });
+        Bounce.on(reset);
+        LinearLayout.LayoutParams end = new LinearLayout.LayoutParams(px(46), px(46));
+        end.leftMargin = -px(8);
+        bar.addView(reset, end);
         page.addView(bar);
 
-        scroll = new ScrollView(this);
+        scroll = new GlowScroll(this);
         board = new Board(this, this);
         scroll.addView(board);
         page.addView(scroll, new LinearLayout.LayoutParams(
@@ -146,9 +161,10 @@ public class MainActivity extends Activity implements Link.Listener, Card.Listen
         scroll.setFillViewport(store.fits()); // The cards share the display. If that is too tight, it scrolls.
         board.setMovable(store.moves());
         for (Card card : board.cards()) {
-            card.choose(store.showsMore(), store.hasEdge());
+            card.choose(store.showsMore());
         }
-        board.setOrder(store.sorted(devices()));
+        board.setOrder(store.sorted(devices()), false);
+        showReset();
         if (link != null && !store.connection().equals(connection)) {
             disconnect();
         }
@@ -203,9 +219,14 @@ public class MainActivity extends Activity implements Link.Listener, Card.Listen
         }
     }
 
-    /** Keeps room for the settings icon behind a long text. */
+    /** Keeps room for both icons behind a long text. */
     private void fitStatus() {
-        status.setMaxWidth(px(getResources().getConfiguration().screenWidthDp - 12 - 46));
+        status.setMaxWidth(px(getResources().getConfiguration().screenWidthDp - 12 - 46 - 38));
+    }
+
+    /** The icon is only there after the user moved a card. */
+    private void showReset() {
+        reset.setVisibility(store.hasOrder() ? View.VISIBLE : View.INVISIBLE);
     }
 
     private void sayConnected() {
@@ -334,9 +355,8 @@ public class MainActivity extends Activity implements Link.Listener, Card.Listen
                         Device.Switch timed = card.device.timed();
                         Boolean before = timed == null ? null : card.device.isOn(timed);
                         card.device.update(text, retained, now);
-                        if (timed != null && bypass != null && before != null
-                                && !before.equals(card.device.isOn(timed))) {
-                            bypass.askSoon();
+                        if (timed != null && bypass != null) {
+                            bypass.light(card.device.isOn(timed), before);
                         }
                         show(card, now);
                     }
@@ -366,7 +386,7 @@ public class MainActivity extends Activity implements Link.Listener, Card.Listen
         long now = SystemClock.elapsedRealtime();
         for (Device device : devices) {
             Card card = new Card(this, device, this);
-            card.choose(store.showsMore(), store.hasEdge());
+            card.choose(store.showsMore());
             show(card, now);
             cards.add(card);
         }
@@ -377,6 +397,7 @@ public class MainActivity extends Activity implements Link.Listener, Card.Listen
     private void startTimer() {
         for (Card card : board.cards()) {
             if (card.device.timed() != null && bypass != null) {
+                bypass.light(card.device.isOn(card.device.timed()), null);
                 bypass.start();
             }
         }
@@ -477,6 +498,7 @@ public class MainActivity extends Activity implements Link.Listener, Card.Listen
     @Override
     public void onOrder(List<Device> devices) {
         store.setOrder(devices);
+        showReset();
     }
 
     @Override

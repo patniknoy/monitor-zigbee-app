@@ -2,6 +2,17 @@
 
 The newest version is on top. The app and the release take their version from here.
 
+## 1.0.6
+
+- After you move a card, a round arrow shows at the top right, as big as the settings icon. Tap it, and the cards glide back to the usual order.
+- A swipe over a setting, button or switch does nothing any more. Only a real tap counts. Before, a short swipe could change a setting by accident.
+- Lock protects all settings now. Only Ping and Unlock still work.
+- A soft green light at the top or bottom when you pull past the end. It follows your finger.
+- The dark edge around the switches is always on when the card is white, orange or green, so its setting is gone.
+- The timer of the light is asked from the Pi at once when the light goes on or off, and again after 2 seconds. While the light is off, it is asked only once a minute.
+- With big letters on the phone, nothing stands over something else any more.
+- Tested on Android 16, too.
+
 ## 1.0.5
 
 - Moving a card is smooth now: it floats below your finger, the others flow aside as far as you push them, and it glides softly into its place.

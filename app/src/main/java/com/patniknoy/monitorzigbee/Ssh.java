@@ -232,7 +232,7 @@ class Ssh {
             return new Problem(t("The SSH version of the Pi does not fit", "Versi SSH di Pi tidak cocok"), false, false, false);
         }
         if (e.getCause() instanceof IOException || text.contains("timeout") || text.contains("UnknownHost")) {
-            return new Problem(t("The Pi does not answer. Check the Wi-Fi", "Pi tidak menjawab. Periksa Wi-Fi"), false, false, false);
+            return new Problem(t("The Pi does not answer. Check Wi-Fi", "Pi tidak menjawab. Periksa Wi-Fi"), false, false, false);
         }
         return new Problem("SSH: " + text, false, false, false);
     }

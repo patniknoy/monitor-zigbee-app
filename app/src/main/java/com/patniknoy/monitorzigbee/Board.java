@@ -84,8 +84,8 @@ class Board extends ViewGroup {
         }
     }
 
-    /** Puts the same cards in another order, at once. */
-    void setOrder(List<Device> devices) {
+    /** Puts the same cards in another order, at once or gliding. */
+    void setOrder(List<Device> devices, boolean glides) {
         List<Card> sorted = new ArrayList<>();
         for (Device device : devices) {
             for (Card card : cards) {
@@ -95,10 +95,20 @@ class Board extends ViewGroup {
             }
         }
         if (!sorted.equals(cards) && sorted.size() == cards.size()) {
-            stop();
+            if (glides) {
+                removeCallbacks(hold);
+                held = null;
+                lifted = null;
+                ended = true;
+            } else {
+                stop();
+            }
             cards.clear();
             cards.addAll(sorted);
             requestLayout();
+            if (glides) {
+                run();
+            }
         }
     }
 

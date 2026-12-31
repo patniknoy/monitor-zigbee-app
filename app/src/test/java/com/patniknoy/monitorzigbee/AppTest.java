@@ -141,7 +141,11 @@ public class AppTest {
     }
 
     @Test
-    public void lockNeedsNoPin() {
+    public void lockNeedsNoPin() throws Exception {
+        List<Device> moved = new ArrayList<>(new Store(RuntimeEnvironment.getApplication()).sorted(
+                java.util.Arrays.asList(find("Bedroom 1"), find("Dining room"))));
+        java.util.Collections.reverse(moved);
+        new Store(RuntimeEnvironment.getApplication()).setOrder(moved); // So the round arrow is there.
         SettingsActivity activity = Robolectric.buildActivity(SettingsActivity.class).setup().get();
         View page = activity.findViewById(android.R.id.content);
         java.util.ArrayList<View> found = new ArrayList<>();
@@ -150,7 +154,16 @@ public class AppTest {
         java.util.ArrayList<View> lock = new ArrayList<>();
         page.findViewsWithText(lock, "Lock", View.FIND_VIEWS_WITH_TEXT);
         lock.removeIf(view -> !((android.widget.TextView) view).getText().toString().equals("Lock"));
+        ArrayList<View> lower = new ArrayList<>();
+        for (String text : new String[] {"Fit cards", "Hold a card", "Show signal", "Language"}) {
+            page.findViewsWithText(lower, text, View.FIND_VIEWS_WITH_TEXT);
+        }
+        page.findViewsWithText(lower, "Put the cards back", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+        assertEquals(5, lower.size());
         lock.get(0).performClick();
+        for (View view : lower) {
+            assertFalse(view.isEnabled());
+        }
         assertFalse(found.get(0).isEnabled());
         assertTrue(new Store(activity).isLocked());
         lock.get(0).performClick();
@@ -493,6 +506,22 @@ public class AppTest {
         assertEquals(height, bottom, 2);
     }
 
+    /** Also finds a hidden view. */
+    private static View described(View view, String text) {
+        if (text.contentEquals(view.getContentDescription() == null ? "" : view.getContentDescription())) {
+            return view;
+        }
+        if (view instanceof android.view.ViewGroup) {
+            for (int i = 0; i < ((android.view.ViewGroup) view).getChildCount(); i++) {
+                View found = described(((android.view.ViewGroup) view).getChildAt(i), text);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
     private static void collect(View view, List<Card> cards) {
         if (view instanceof Board) {
             cards.addAll(((Board) view).cards());
@@ -503,14 +532,17 @@ public class AppTest {
         }
     }
 
-    private static void draw(View view, int width, int height, String name) throws Exception {
+    private static Bitmap draw(View view, int width, int height, String name) throws Exception {
         view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
         view.layout(0, 0, width, height);
         Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
         bitmap.eraseColor(0xFF000000);
         view.draw(new Canvas(bitmap));
-        save(bitmap, name);
+        if (!name.isEmpty()) {
+            save(bitmap, name);
+        }
+        return bitmap;
     }
 
     private static void save(Bitmap bitmap, String name) throws Exception {
@@ -688,7 +720,7 @@ public class AppTest {
         draw(page, 1080, 2340, "readme-no-answer");
         cards.get(1).device.silent = false;
         for (Card card : cards) {
-            card.choose(true, true);
+            card.choose(true);
         }
         activity.tick(SystemClock.elapsedRealtime());
         draw(page, 1080, 2340, "readme-signal");
@@ -712,7 +744,7 @@ public class AppTest {
         moving.pop("Bathroom ON 45 min");
         ShadowLooper.idleMainLooper(300, TimeUnit.MILLISECONDS);
         draw(moving.findViewById(android.R.id.content), 1080, 2340, "readme-message");
-        moving.onProblem("The Pi does not answer. Check the Wi-Fi", false);
+        moving.onProblem("The Pi does not answer. Check Wi-Fi", false);
         ShadowLooper.idleMainLooper(5, TimeUnit.SECONDS);
         draw(moving.findViewById(android.R.id.content), 1080, 2340, "readme-connecting");
         ShadowLooper.idleMainLooper(6, TimeUnit.SECONDS);
@@ -830,17 +862,162 @@ public class AppTest {
         }
     }
 
+    private static void send(View view, int action, float x, float y) {
+        long time = SystemClock.uptimeMillis();
+        android.view.MotionEvent event = android.view.MotionEvent.obtain(time, time, action, x, y, 0);
+        view.dispatchTouchEvent(event);
+        event.recycle();
+    }
+
+    /** A swipe over the settings changes nothing, and only pulling past the end glows. */
+    @Test
+    @Config(qualifiers = "w360dp-h780dp-port-xxhdpi")
+    public void aSwipeIsNotATap() throws Exception {
+        SettingsActivity activity = Robolectric.buildActivity(SettingsActivity.class).setup().get();
+        View page = activity.findViewById(android.R.id.content);
+        draw(page, 1080, 2340, "");
+        ArrayList<View> found = new ArrayList<>();
+        page.findViewsWithText(found, "Fit cards", View.FIND_VIEWS_WITH_TEXT);
+        View fit = found.get(0);
+        GlowScroll scroll = (GlowScroll) ((android.view.ViewGroup) page).getChildAt(0);
+        int[] at = corner(fit, page);
+        float y = at[1] + fit.getHeight() / 2f;
+        Store store = new Store(activity);
+        // Sideways, and it ends on the same line.
+        send(scroll, android.view.MotionEvent.ACTION_DOWN, 300, y);
+        send(scroll, android.view.MotionEvent.ACTION_MOVE, 500, y + 5);
+        ShadowLooper.idleMainLooper(300, TimeUnit.MILLISECONDS);
+        assertEquals(1, fit.getScaleX(), 0);
+        send(scroll, android.view.MotionEvent.ACTION_UP, 500, y + 5);
+        ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS);
+        assertTrue(store.fits());
+        assertEquals(0, scroll.light(), 0);
+        // Up from there: the bottom glows below the finger.
+        send(scroll, android.view.MotionEvent.ACTION_DOWN, 200, y);
+        for (int i = 1; i <= 10; i++) {
+            send(scroll, android.view.MotionEvent.ACTION_MOVE, 200, y - 60 * i);
+            ShadowLooper.idleMainLooper(16, TimeUnit.MILLISECONDS);
+        }
+        ShadowLooper.idleMainLooper(300, TimeUnit.MILLISECONDS);
+        assertEquals(-0.85f, scroll.light(), 0.04f);
+        assertEquals(200, scroll.fingerX(), 0);
+        draw(page, 1080, 2340, "readme-glow");
+        send(scroll, android.view.MotionEvent.ACTION_UP, 200, y - 600);
+        ShadowLooper.idleMainLooper(2, TimeUnit.SECONDS);
+        assertEquals(0, scroll.light(), 0);
+        assertTrue(store.fits());
+        // A real tap.
+        send(scroll, android.view.MotionEvent.ACTION_DOWN, 300, y);
+        send(scroll, android.view.MotionEvent.ACTION_UP, 302, y + 3);
+        ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS);
+        assertFalse(store.fits());
+        assertEquals(1, fit.getScaleX(), 0);
+        store.setFits(true);
+    }
+
+    /** The icon above the cards shows after a move, and lets them glide back. */
+    @Test
+    @Config(qualifiers = "w360dp-h780dp-port-xxhdpi")
+    public void theIconAboveTheCardsPutsThemBack() throws Exception {
+        MainActivity activity = filled();
+        String usual = names(activity);
+        View page = activity.findViewById(android.R.id.content);
+        draw(page, 1080, 2340, "");
+        View reset = described(page, "Put the cards back in the usual order");
+        assertEquals(View.INVISIBLE, reset.getVisibility());
+        List<Card> cards = new ArrayList<>();
+        collect(page, cards);
+        Card third = cards.get(2);
+        float y = carry(third, 900, -third.getTop());
+        touch(third, android.view.MotionEvent.ACTION_UP, 900, y);
+        rest();
+        assertEquals(View.VISIBLE, reset.getVisibility());
+        Bitmap bitmap = draw(page, 1080, 2340, "readme-cards-moved");
+        int last = 0; // It ends where the boxes below it end.
+        for (int x = 900; x < 1080; x++) {
+            for (int i = 20; i < 120; i++) {
+                last = differs(bitmap.getPixel(x, i), 0xFF000000) ? x : last;
+            }
+        }
+        assertEquals(1080 - 36, last + 1, 2);
+        reset.performClick();
+        assertEquals(View.INVISIBLE, reset.getVisibility());
+        draw(page, 1080, 2340, "");
+        assertTrue(third.getTop() > 0); // Its place at once, but it is still on its way.
+        assertTrue(third.getTranslationY() < -100);
+        rest();
+        assertEquals(0, third.getTranslationY(), 0);
+        assertEquals(usual, names(activity));
+        assertFalse(new Store(activity).hasOrder());
+    }
+
+    @Test
+    public void asksThePiInSteps() throws Exception {
+        assertEquals(2000, Bypass.waitAfter(true, false)); // The light just changed.
+        assertEquals(2000, Bypass.waitAfter(true, true));
+        assertEquals(15_000, Bypass.waitAfter(false, false));
+        assertEquals(60_000, Bypass.waitAfter(false, true));
+        Bypass bypass = new Bypass(new Store(RuntimeEnvironment.getApplication()), text -> { });
+        bypass.answer("{\"mode\":\"off\",\"left\":0}", 1000, 0);
+        assertFalse(bypass.isKnown(60_000));
+        bypass.light(false, null);
+        assertTrue(bypass.isKnown(60_000)); // It is asked less often.
+        assertFalse(bypass.isKnown(140_000));
+    }
+
+    /** With big letters nothing may stand over something else. */
+    @Test
+    @Config(qualifiers = "w360dp-h780dp-port-xxhdpi")
+    public void bigLettersStayApart() throws Exception {
+        for (float size : new float[] {1.3f, 1.8f}) {
+            RuntimeEnvironment.setFontScale(size);
+            try {
+                for (String language : new String[] {T.ENGLISH, T.INDONESIAN}) {
+                    new Store(RuntimeEnvironment.getApplication()).setLanguage(language);
+                    MainActivity activity = filled();
+                    draw(activity.findViewById(android.R.id.content), 1080, 2340,
+                            "big-cards-" + language + (int) (size * 10));
+                    List<Card> cards = new ArrayList<>();
+                    collect(activity.findViewById(android.R.id.content), cards);
+                    for (Card card : cards) {
+                        for (int i = 0; i < card.getChildCount(); i++) {
+                            View a = card.getChildAt(i);
+                            if (a.getVisibility() != View.VISIBLE || a.getWidth() == 0) {
+                                continue;
+                            }
+                            String text = size + " " + card.device.name + " " + (a instanceof Label ? ((Label) a).getText() : a.getClass().getSimpleName());
+                            assertTrue(text, a.getLeft() >= 0 && a.getRight() <= card.getWidth());
+                            if (a instanceof Label) { // What is drawn stays in its box.
+                                assertTrue(text, Label.ink(((Label) a).getPaint(), ((Label) a).shown()).width()
+                                        <= a.getWidth() + 2);
+                            }
+                            for (int j = 0; j < i; j++) {
+                                View b = card.getChildAt(j);
+                                assertFalse(text + " over " + (b instanceof Label ? ((Label) b).getText() : b.getClass().getSimpleName()),
+                                        b.getVisibility() == View.VISIBLE && b.getWidth() > 0 && a.getLeft() < b.getRight()
+                                        && b.getLeft() < a.getRight() && a.getTop() < b.getBottom() && b.getTop() < a.getBottom());
+                            }
+                        }
+                    }
+                }
+            } finally {
+                RuntimeEnvironment.setFontScale(1);
+                new Store(RuntimeEnvironment.getApplication()).setLanguage(T.SYSTEM);
+            }
+        }
+    }
+
     @Test
     public void allMessagesFitOnOneLine() {
         MainActivity activity = filled();
         Label status = new Label(activity, Label.LEFT, 15);
         Label pop = new Label(activity, Label.LEFT, 18);
-        for (String text : new String[] {"The Pi does not answer. Check the Wi-Fi", "Pi tidak menjawab. Periksa Wi-Fi",
+        for (String text : new String[] {"The Pi does not answer. Check Wi-Fi", "Pi tidak menjawab. Periksa Wi-Fi",
                 "The SSH version of the Pi does not fit", "Tidak ada perangkat dengan sakelar",
                 "The key could not be saved on the Pi", "Kunci tidak bisa disimpan di Pi"}) {
             status.setText(text);
             status.measure(0, 0);
-            assertTrue(text, status.getMeasuredWidth() <= 2 * (360 - 12 - 46));
+            assertTrue(text, status.getMeasuredWidth() <= 2 * (360 - 12 - 46 - 38));
         }
         for (String text : new String[] {"Ketik kunci bypass di Pengaturan", "Tidak terkirim: tidak ada koneksi",
                 "Terlalu cepat: tunggu 42 detik", "The name of the Pi is not known"}) {

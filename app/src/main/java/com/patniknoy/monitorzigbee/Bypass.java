@@ -32,10 +32,18 @@ class Bypass {
 
     private static final int PORT = 1880;
     private static final int TIMEOUT = 2500;
-    /** The phone counts the seconds itself, so the Pi is asked only now and then. */
-    private static final long ASK_MILLIS = 15_000;
+    /*
+     * When the Pi is asked. The phone moves the seconds itself between two answers.
+     * To go back to 1.0.5: FIRST 700, VERIFIES false, and OFF 15_000.
+     */
+    static final long FIRST_ASK_MILLIS = 0; // After the light went on or off.
+    static final boolean VERIFIES = true; // And once more, because Node-RED may see it a moment later.
+    static final long VERIFY_ASK_MILLIS = 2000;
+    static final long ON_ASK_MILLIS = 15_000; // The remote can start a bypass without a change of the light.
+    static final long OFF_ASK_MILLIS = 60_000; // A change of the light comes by itself.
     private static final long PRESSED_ASK_MILLIS = 1500; // Until the light did something.
     private static final long PATIENCE_MILLIS = 40_000; // After this, an answer is too old.
+    private static final long OFF_PATIENCE_MILLIS = 2 * OFF_ASK_MILLIS + 10_000;
     private static final long JITTER_MILLIS = 400;
     private static final long FIRST_ANSWER_MILLIS = 10_000;
     private static final long PRESS_MILLIS = 17_000; // The Pi tries 3 times, 5 seconds apart.
@@ -51,8 +59,10 @@ class Bypass {
     private final Listener listener;
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile boolean closed;
+    private volatile boolean changed; // The light went on or off, and the Pi was not asked yet.
+    private volatile boolean off; // The light, as far as Zigbee2MQTT says.
     private Thread asker;
-    private final Runnable ask = this::askNow;
+    private final Runnable ask = this::askChange;
 
     // Only used on the main thread. Times are in elapsedRealtime.
     private String mode = "";
@@ -88,6 +98,8 @@ class Bypass {
         }
         asker = new Thread(() -> {
             while (!closed) {
+                boolean first = changed;
+                changed = false;
                 StringBuilder text = new StringBuilder();
                 long start = SystemClock.elapsedRealtime();
                 int code = open(store, "/light-timer", "GET", null, text);
@@ -100,7 +112,7 @@ class Bypass {
                     });
                 }
                 try {
-                    Thread.sleep(pressed ? PRESSED_ASK_MILLIS : ASK_MILLIS);
+                    Thread.sleep(pressed ? PRESSED_ASK_MILLIS : waitAfter(first, off && code == 200)); // Sooner without an answer.
                 } catch (InterruptedException e) {
                     // Closed, or something to ask at once.
                 }
@@ -115,10 +127,23 @@ class Bypass {
         askNow();
     }
 
-    /** The light changed. Node-RED gets a moment to see it too. */
-    void askSoon() {
-        main.removeCallbacks(ask);
-        main.postDelayed(ask, 700);
+    /** How long until the next question. */
+    static long waitAfter(boolean first, boolean off) {
+        return first && VERIFIES ? VERIFY_ASK_MILLIS : off ? OFF_ASK_MILLIS : ON_ASK_MILLIS;
+    }
+
+    /** What Zigbee2MQTT says about the light, and what it said before. After a change the Pi is asked. */
+    void light(Boolean on, Boolean before) {
+        off = Boolean.FALSE.equals(on);
+        if (before != null && !before.equals(on)) {
+            main.removeCallbacks(ask);
+            main.postDelayed(ask, FIRST_ASK_MILLIS);
+        }
+    }
+
+    private void askChange() {
+        changed = true;
+        askNow();
     }
 
     private void askNow() {
@@ -147,7 +172,7 @@ class Bypass {
 
     /** False if Node-RED did not answer lately. */
     boolean isKnown(long now) {
-        return now - answered <= PATIENCE_MILLIS;
+        return now - answered <= (off ? OFF_PATIENCE_MILLIS : PATIENCE_MILLIS);
     }
 
     boolean isOn(long now) {

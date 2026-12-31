@@ -15,6 +15,7 @@ def adb(*args):
 
 
 def nodes():
+    adb("shell", "rm", "-f", "/sdcard/ui.xml")  # Never an old one.
     adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
     try:
         return list(ET.fromstring(adb("shell", "cat", "/sdcard/ui.xml")).iter("node"))
@@ -34,9 +35,10 @@ def find(text, tries=20):
                 return node
         if any("|IP address" in words(n) or "|Alamat IP" in words(n) or "Zigbee2MQTT topic" in words(n) or "DTA build" in words(n) for n in now):
             # Settings may be longer than the screen: look lower, then higher.
-            adb("shell", "input", "swipe", "20", "1300", "20", "500" if turn % 6 < 3 else "2000", "300")
+            adb("shell", "input", "swipe", "300", "1300", "300", "500" if turn % 6 < 3 else "2000", "300")
         time.sleep(1)
     shot("failed")
+    print("In front:", re.findall(r"mCurrentFocus.*", adb("shell", "dumpsys", "window")))
     print("On the screen:", [words(n) for n in now if words(n) != "|"])
     sys.exit(f"NOT FOUND: {text}")
 
@@ -52,13 +54,14 @@ def type_in(field, text):
     adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
     adb("shell", "input", "keyevent", *["67"] * 20)
     adb("shell", "input", "text", text)
-    adb("shell", "input", "keyevent", "KEYCODE_ESCAPE")
+    if "mInputShown=true" in adb("shell", "dumpsys", "input_method"):
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")  # Closes only the keyboard.
     time.sleep(1)
 
 
 def front():
     """What is on the screen: the name of the activity."""
-    found = re.search(r"mResumedActivity.*?/\.?(\w+)", adb("shell", "dumpsys", "activity", "activities"))
+    found = re.search(r"ResumedActivity.*?/\.?(\w+)", adb("shell", "dumpsys", "activity", "activities"))
     return found.group(1) if found else ""
 
 
@@ -103,6 +106,7 @@ adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
 find("Open Settings to sign in")
 tap("|Settings")
 type_in("|IP address", "10.0.2.2")
+shot("typed")
 tap("Ping|")
 print("OK: ping says:", words(find("SSH open")).replace("\n", ", "))
 find("Keep password on this phone: On")
@@ -139,6 +143,19 @@ def places(number):
     return top / DP + 21, middle
 
 
+def seen(left, right, y, colors):
+    """Is one of these colors on this line? In dp."""
+    raw = subprocess.run(["adb", "exec-out", "screencap"], capture_output=True).stdout
+    w, h = int.from_bytes(raw[:4], "little"), int.from_bytes(raw[4:8], "little")
+    start = len(raw) - w * h * 4 + round(y * DP) * w * 4
+    return any(tuple(raw[start + x * 4:start + x * 4 + 3]) in colors
+               for x in range(round(left * DP), min(w, round(right * DP))))
+
+
+def icon_above():
+    return seen(WIDE - 40, WIDE - 10, 47, [(241, 243, 244)])
+
+
 def open_settings():
     """The icon stands after the text, so look for it in a picture of the screen."""
     raw = subprocess.run(["adb", "exec-out", "screencap"], capture_output=True).stdout
@@ -146,6 +163,7 @@ def open_settings():
     start = len(raw) - w * h * 4
     found = [x for y in range(round(37 * DP), round(57 * DP)) for x in range(w)
              if tuple(raw[start + (y * w + x) * 4:start + (y * w + x) * 4 + 3]) == (241, 243, 244)]
+    found = [x for x in found if x < min(found) + 40 * DP]  # Not the other icon, at the right.
     tap_at((min(found) + max(found)) / 2 / DP, 47)
 
 
@@ -213,13 +231,41 @@ tap_at(WIDE - 48, places(0)[1])
 check("Dining room is now the first card", sent().count("set Dining room") == before + 1)
 time.sleep(3)
 
+def order():
+    """True if Bedroom 1 is the first card: it has two switches, so one is at the left."""
+    return seen(50, 136, places(0)[1], [(0, 200, 56), (74, 80, 84)])
+
+
+check("after a move the icon above the cards shows", not order() and icon_above())
+shot("icon-above")
+tap_at(WIDE - 24, 47)
+time.sleep(2)
+shot("after-icon-above")
+check("the icon above the cards puts them back", order() and not icon_above())
+drag(2, 0)
+check("moved again", not order())
+
 open_settings()
 check("Settings open", front() == "SettingsActivity")
 find("|Put the cards back")
 tap("|Put the cards back")
 check("the reset icon is gone", not any("Put the cards back" in words(n) for n in nodes()))
+back_to_cards()
+time.sleep(2)
+check("the icon in Settings puts the cards back", order())
+open_settings()
+# A swipe over a setting is not a tap.
+x1, y1, x2, y2 = map(int, re.findall(r"\d+", find("Fit cards to the screen: On").get("bounds")))
+adb("shell", "input", "swipe", str(x1 + 60), str((y1 + y2) // 2), str(x1 + 400), str((y1 + y2) // 2), "250")
+time.sleep(1)
+find("Fit cards to the screen: On")
+adb("shell", "input", "swipe", str(x1 + 60), str((y1 + y2) // 2), str(x1 + 60), str((y1 + y2) // 2 - 700), "400")
+time.sleep(1)
+check("a swipe over a setting changes nothing", find("Fit cards to the screen: On") is not None)
 tap("Lock|")
 find("Unlock|")
+check("locked: the lower settings, too", find("Hold a card to move it").get("enabled") == "false"
+      and find("Language:").get("enabled") == "false")
 check("locked: the address cannot be changed", find("|IP address").get("enabled") == "false")
 # The version is lower on the page.
 print("OK: version:", words(find("DTA build")))

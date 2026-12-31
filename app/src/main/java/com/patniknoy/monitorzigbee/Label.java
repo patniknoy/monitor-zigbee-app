@@ -6,8 +6,6 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
-import android.text.TextPaint;
-import android.text.TextUtils;
 import android.widget.TextView;
 
 /**
@@ -116,10 +114,24 @@ class Label extends TextView {
         return cap;
     }
 
+    /** Cuts a text that is too long for its place, and ends it with dots. */
     private void shorten(int room) {
         String text = getText().toString();
-        shown = room <= 0 || width() <= room + 1 ? text
-                : TextUtils.ellipsize(text, new TextPaint(getPaint()), room, TextUtils.TruncateAt.END).toString();
+        shown = text;
+        if (room <= 0 || width() <= room + 1) {
+            return;
+        }
+        for (int end = text.length() - 1; end >= 0; end--) {
+            shown = text.substring(0, end).trim() + "\u2026";
+            if (ink(getPaint(), shown).width() <= room) {
+                return;
+            }
+        }
+    }
+
+    /** What is drawn: the text, or as much of it as fits. */
+    String shown() {
+        return shown;
     }
 
     @Override

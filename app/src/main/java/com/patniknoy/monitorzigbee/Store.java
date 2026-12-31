@@ -84,15 +84,6 @@ class Store {
         prefs.edit().putBoolean("moves", moves).apply();
     }
 
-    /** A dark edge around the switches on a card with a light color. */
-    boolean hasEdge() {
-        return prefs.getBoolean("edge", true);
-    }
-
-    void setEdge(boolean edge) {
-        prefs.edit().putBoolean("edge", edge).apply();
-    }
-
     /** The cards of the last time, so that the next start shows them at once. */
     void saveCards(List<Device> devices) {
         JSONArray list = new JSONArray();

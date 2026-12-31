@@ -2,7 +2,7 @@
 
 Shows and switches your Zigbee devices from an Android phone. It works with Zigbee2MQTT on a Raspberry Pi.
 
-Version **1.0.5** (31 December 2026) · [Change log](CHANGELOG.md) · [MIT License](LICENSE)
+Version **1.0.6** (31 December 2026) · [Change log](CHANGELOG.md) · [MIT License](LICENSE)
 
 <p align="center">
 <img src="docs/cards.png" width="24%" alt="The cards, with the light on">
@@ -20,13 +20,15 @@ Version **1.0.5** (31 December 2026) · [Change log](CHANGELOG.md) · [MIT Licen
 
 <p align="center">
 <img src="docs/cards-moving.png" width="24%" alt="Moving a card">
+<img src="docs/cards-moved.png" width="24%" alt="After moving a card, with the round arrow">
 <img src="docs/cards-small.png" width="24%" alt="Cards only as high as needed">
-<img src="docs/connecting.png" width="24%" alt="Connecting, with the last known cards">
-<img src="docs/lost.png" width="24%" alt="No connection">
 </p>
 
 <p align="center">
+<img src="docs/connecting.png" width="24%" alt="Connecting, with the last known cards">
+<img src="docs/lost.png" width="24%" alt="No connection">
 <img src="docs/message.png" width="24%" alt="A message after a swipe">
+<img src="docs/glow.png" width="24%" alt="The green light at the end">
 </p>
 
 <p align="center">
@@ -56,7 +58,7 @@ Monitor Zigbee is a small Android app with one card for each Zigbee switch and s
 | Ads, tracking, accounts, Google services | None |
 | Runs in the background | No. It is connected only while it is on the screen, and 10 seconds longer. |
 | Made by | DTA and Claude: [who did what](#contributors) |
-| Working time | About 6 hours until version 1.0.5: [how it was measured](#contributors) |
+| Working time | About 7.5 hours until version 1.0.6: [how it was measured](#contributors) |
 | License | MIT |
 
 **The idea behind it**
@@ -77,13 +79,13 @@ Monitor Zigbee is a small Android app with one card for each Zigbee switch and s
 | Raspberry Pi | Any model that runs Zigbee2MQTT, on the home network | Raspberry Pi 3 A+ |
 | Zigbee coordinator | A USB stick or board that [Zigbee2MQTT supports](https://www.zigbee2mqtt.io/guide/adapters/) | |
 | Zigbee devices | Switches, sockets or lights that work with Zigbee2MQTT. Power readings need a socket with a meter. | Tuya wall switches and metering sockets (TS011F) |
-| Phone | Android, on the same network by Wi-Fi | An Android emulator, and the phone of the owner |
+| Phone | Android, on the same network by Wi-Fi | Emulators with Android 10 and Android 16, and the phone of the owner with Android 16 |
 
 **Software**
 
 | | Needed | Tested with |
 |---|---|---|
-| Android | 8.0 or newer | 10 |
+| Android | 8.0 or newer | 10 and 16 |
 | Zigbee2MQTT | A version that publishes `bridge/devices`, so 1.17 or newer | 2.14.1 |
 | Mosquitto, or another MQTT broker | MQTT 3.1.1, port 1883. It must accept connections from the Pi itself without a password. | |
 | OpenSSH server on the Pi | 5.9 or newer, port 22, with TCP forwarding allowed (this is normal) | |
@@ -109,13 +111,14 @@ A static IP address for the Pi is best, because the app remembers it.
 <img src="docs/signal.png" width="300" alt="Cards with the signal and the last update">
 <img src="docs/details.png" width="300" alt="Details of a device">
 <img src="docs/cards-moving.png" width="300" alt="Moving a card">
+<img src="docs/cards-moved.png" width="300" alt="After moving a card, with the round arrow">
 <img src="docs/cards-small.png" width="300" alt="Cards only as high as needed">
 <img src="docs/indonesian.png" width="300" alt="The cards in Indonesian">
 
 <img src="docs/connecting.png" width="300" alt="Connecting, with the last known cards">
 <img src="docs/lost.png" width="300" alt="No connection">
 
-*A device that does not answer, the cards with signal and last update, Details, moving a card, small cards, in Indonesian, the first seconds after opening, and without a connection.*
+*A device that does not answer, the cards with signal and last update, Details, moving a card, after moving it (with the round arrow at the top right), small cards, in Indonesian, the first seconds after opening, and without a connection.*
 
 | On the card | Meaning |
 |---|---|
@@ -141,7 +144,9 @@ A static IP address for the Pi is best, because the app remembers it.
 | Heard 2 min ago | When the device last said something, while the app was open |
 | Last saved status | Mosquitto had this status. The device said nothing yet since the app opened. |
 
-**To move a card,** hold it for half a second, anywhere on the card, until it gets a white border. Then move it. It floats below your finger, and the other cards flow aside. Holding a switch this way does not turn it on or off. The app remembers the order, and new devices come at the end. **To put all cards back,** tap the round arrow behind **Hold a card to move it** in Settings. It is only there after a move.
+**To move a card,** hold it for half a second, anywhere on the card, until it gets a white border. Then move it. It floats below your finger, and the other cards flow aside. Holding a switch this way does not turn it on or off. The app remembers the order, and new devices come at the end. **To put all cards back,** tap the round arrow at the top right, or the small one in Settings. They are only there after a move.
+
+**At the end of the page** a soft green light shows below your finger when you pull further, on the cards and in Settings.
 
 The app counts no running times, because it is not always open. Between two answers it only moves the seconds of a countdown.
 
@@ -165,7 +170,7 @@ One light can have a timer on the Pi that turns it off by itself. Here it is the
 
 <img src="docs/message.png" width="300" alt="A message after a swipe">
 
-*The same four on the whole screen, and a message after a swipe.*
+*The same four on the whole screen, and a message after a swipe. On a white, orange or green card the switches have a dark edge, so that they are easy to see.*
 
 While you swipe, the card says **Swipe further** and then **Release**. After that, a message says what the light really did:
 
@@ -187,7 +192,7 @@ The normal switch always works.
 | `GET /light-timer` | `{"mode":"countdown","left":527000}`: the mode and the time left in milliseconds. The mode is `off`, `countdown`, `retry`, `bypass` or `unknown`. With a key in the header `X-Key` it also says `"key":true` or `false`. |
 | `POST /light-timer/button` | Needs the right key in `X-Key`. Starts the bypass, or turns the light off after the first minute. |
 
-The app asks when it opens, after a change or a swipe, and otherwise every 15 seconds. The phone only moves the seconds between two answers. The first minute is not in the answer: the app works it out from the time left.
+The app asks when it opens, at once when the light goes on or off and again after 2 seconds, after a swipe, and otherwise every 15 seconds while the light is on, or every 60 seconds while it is off. The phone only moves the seconds between two answers. The first minute is not in the answer: the app works it out from the time left.
 
 The 45 minutes and the first minute are also at the top of `Bypass.java`, because orange and green depend on them. Change them there if you change them in Node-RED.
 
@@ -197,8 +202,9 @@ The 45 minutes and the first minute are also at the top of `Bypass.java`, becaus
 <img src="docs/settings-moved.png" width="300" alt="Settings after moving a card">
 <img src="docs/settings-locked.png" width="300" alt="Settings while locked">
 <img src="docs/settings-indonesian.png" width="300" alt="Settings in Indonesian">
+<img src="docs/glow.png" width="300" alt="The green light at the end">
 
-*Settings, after moving a card (with the round arrow), while locked, and in Indonesian.*
+*Settings, after moving a card (with the round arrow), while locked, in Indonesian, and the green light at the end.*
 
 | Setting | What it is |
 |---|---|
@@ -211,21 +217,20 @@ The 45 minutes and the first minute are also at the top of `Bypass.java`, becaus
 | Show password and key | Shows what you type |
 | Keep password on this phone | On by default. Encrypted. The app then signs in again by itself after a write-protected Pi restarts. |
 | Save and connect | Saves, connects, and says if the bypass key is right. All answers come on the line below it. |
-| Lock, Unlock | While locked, the address, user, topic, password and key cannot be changed. The switches and the settings below it keep working. |
+| Lock, Unlock | While locked, no setting can be changed. Only Ping and Unlock work here. The switches on the cards keep working, and so does the round arrow above them. |
 | Fit cards to the screen | On by default: the cards share the whole display. Off: they are only as high as needed. |
 | Hold a card to move it | On by default. Off: the cards stay where they are. |
-| Round arrow | Only after moving a card: puts the cards back in the usual order. |
-| Dark edge on switches | On by default. A thin black line around the switches, only while the card is white, orange or green. |
+| Round arrow | Only after moving a card: puts the cards back in the usual order. The bigger one above the cards does the same. |
 | Show signal and last update | On the cards. Off by default, because they are always in Details. |
 | Language | Same as the phone, English or Indonesia |
 
-At the bottom is the version, such as "DTA build 1.0.5 Thursday, 31 December 2026".
+At the bottom is the version, such as "DTA build 1.0.6 Thursday, 31 December 2026".
 
 ## If it does not connect
 
 | The app says | What to do |
 |---|---|
-| The Pi does not answer. Check the Wi-Fi | Check the Wi-Fi of the phone and the address, and press Ping |
+| The Pi does not answer. Check Wi-Fi | Check the Wi-Fi of the phone and the address, and press Ping |
 | Wrong password for pi | Use Show password. It must be the password of that user on the Pi, not the bypass key. |
 | The Pi accepts only SSH keys | Use **Send command**, and run it on a computer that can already sign in to the Pi |
 | Sign in again in Settings | The Pi forgot this phone at a restart. Type the password again, or keep it on the phone. |
@@ -250,7 +255,7 @@ At the bottom is the version, such as "DTA build 1.0.5 Thursday, 31 December 202
 - To block the phone, remove the line that ends with `monitor-zigbee` on the Pi, and change the password if it was kept.
 - The key on the Pi can only reach Mosquitto (`127.0.0.1:1883`). It cannot run commands or read files.
 - The app remembers the identity of the Pi and warns if another computer answers.
-- **Lock** has no PIN. It protects the settings against changes by accident, not against other people.
+- **Lock** has no PIN. A swipe over a setting never changes it, only a tap. Lock protects all settings against changes by accident, not against other people.
 - The bypass key goes to Node-RED (port 1880) over plain HTTP. It can only press the button of the light timer.
 - The only permission is the network. The app is connected only while it is on the screen, and 10 seconds longer.
 - The last known status of the cards is saved on the phone, inside the app.
@@ -268,6 +273,7 @@ Plain Java in `app/src/main/java/com/patniknoy/monitorzigbee`. The only library 
 | `MainActivity` | The screen with the cards |
 | `Board` | All cards together: their places, and moving them |
 | `Card`, `SwitchView` | One card, and a switch |
+| `GlowScroll`, `Bounce` | Scrolling with the green light at the end, and what a tap looks like |
 | `Label`, `Paragraph`, `Field` | Texts that start and end exactly at their letters, and a field to type in |
 | `Device` | Reads what Zigbee2MQTT says. **Your own names** are at the top: the usual order of the cards, the light with the timer, and the motor. |
 | `Link` | Stays connected |
@@ -276,7 +282,7 @@ Plain Java in `app/src/main/java/com/patniknoy/monitorzigbee`. The only library 
 | `Bypass` | The timer and the 45 minutes of the bathroom, through Node-RED |
 | `ic_settings`, `ic_reset`, `ic_motor` | The icons, in `app/src/main/res/drawable` |
 | `T` | The texts in English and Indonesian |
-| `Ping`, `Bounce` | The ping button, and the bounce of a press |
+| `Ping` | The ping button |
 
 
 ## Contributors
@@ -284,9 +290,9 @@ Plain Java in `app/src/main/java/com/patniknoy/monitorzigbee`. The only library 
 | Who | Did what |
 |---|---|
 | **DTA** ([patniknoy](https://github.com/patniknoy)) | The idea and the owner of the app. Decides what it does and how it looks: chooses from the drawings, and says when to build. Runs the Raspberry Pi with Zigbee2MQTT and Node-RED, and tests every version on a real phone at home. Found most of the faults in the look. |
-| **[Claude](https://claude.com)**, an AI made by Anthropic | Writes all the code, the tests and the texts in both languages. Makes the drawings, the icons, the README and the change log. Tests every version on an emulator with a pretend Pi, and releases it. |
+| **[Claude](https://claude.com)**, an AI made by Anthropic | Writes all the code, the tests and the texts in both languages. Makes the drawings, the icons, the README and the change log. Tests every version on emulators with a pretend Pi, and releases it. |
 
-**Working time:** about 6 hours together, from the first line of code on 30 December 2026 at 20:09 to version 1.0.5 on 31 December 2026 at 02:00 (Jakarta time). It is measured from the times of the changes on GitHub. Waiting for builds is included, and the talk before the first line of code is not.
+**Working time:** about 7.5 hours together, from the first line of code until version 1.0.6. That was on 30 December 2026 from 20:09 until 02:00 in the night, and on 31 December 2026 from 06:22 until 08:00 (Jakarta time). It is measured from the times of the changes on GitHub and of the messages. Waiting for builds is included, and the talk before the first line of code is not.
 
 ## License
 

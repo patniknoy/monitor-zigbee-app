@@ -17,7 +17,6 @@ import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 
 import java.io.IOException;
 
@@ -50,7 +49,6 @@ public class SettingsActivity extends Activity {
     private Label fit;
     private Label move;
     private ImageView reset;
-    private Label edge;
     private Label more;
     private Label language;
     private boolean shown;
@@ -70,7 +68,7 @@ public class SettingsActivity extends Activity {
         page.setClipChildren(false); // The tails of letters hang below their line.
         page.setClipToPadding(false);
         page.setFocusableInTouchMode(true); // So that the keyboard does not open by itself.
-        ScrollView scroll = new ScrollView(this);
+        GlowScroll scroll = new GlowScroll(this);
         scroll.setFillViewport(true); // Fits the display, and scrolls if that is too tight.
         scroll.addView(page);
         setContentView(scroll);
@@ -135,11 +133,6 @@ public class SettingsActivity extends Activity {
             refresh();
         });
         moving(group);
-        edge = option(group);
-        edge.setOnClickListener(v -> {
-            store.setEdge(!store.hasEdge());
-            refresh();
-        });
         more = option(group);
         more.setOnClickListener(v -> {
             store.setShowsMore(!store.showsMore());
@@ -263,6 +256,7 @@ public class SettingsActivity extends Activity {
         reset.setOnClickListener(v -> {
             store.forgetOrder();
             refresh();
+            say(t("Cards are back in the usual order", "Kartu kembali ke urutan biasa"), GOOD);
         });
         Bounce.on(reset);
         // The bottom of the arrow stands on the line of the text.
@@ -297,7 +291,8 @@ public class SettingsActivity extends Activity {
         set(keep, t("Keep password on this phone", "Simpan kata sandi di ponsel ini"), keeps);
         password.setHint(store.hasPassword() ? t("Kept, encrypted", "Tersimpan, terenkripsi") : "");
         bypassKey.setHint(store.hasBypassKey() ? t("Kept, encrypted", "Tersimpan, terenkripsi") : t("Only for the swipe", "Hanya untuk menggeser kartu"));
-        for (View view : new View[] {address, user, password, base, bypassKey, show, keep, connect}) {
+        for (View view : new View[] {address, user, password, base, bypassKey, show, keep, connect,
+                fit, move, reset, more, language}) {
             boolean usable = !locked && !(busy && view == connect);
             view.setEnabled(usable);
             view.setAlpha(usable ? 1 : 0.45f);
@@ -305,7 +300,6 @@ public class SettingsActivity extends Activity {
         set(fit, t("Fit cards to the screen", "Paskan kartu ke layar"), store.fits());
         set(move, t("Hold a card to move it", "Tahan untuk memindahkan kartu"), store.moves());
         reset.setVisibility(store.hasOrder() ? View.VISIBLE : View.INVISIBLE);
-        set(edge, t("Dark edge on switches", "Tepi gelap pada sakelar"), store.hasEdge());
         set(more, t("Show signal and last update", "Tampilkan sinyal dan pembaruan"), store.showsMore());
         String chosen = store.language();
         language.show(t("Language: ", "Bahasa: ")

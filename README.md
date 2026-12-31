@@ -56,7 +56,7 @@ Monitor Zigbee is a small Android app with one card for each Zigbee switch and s
 | Works with | Zigbee2MQTT and Mosquitto on a Raspberry Pi, through SSH |
 | Phone | Android 8.0 or newer, on the home Wi-Fi |
 | Screen | Always in portrait, also when you turn the phone. The cards fill the display, in the order you like. |
-| Size | About 105 KB |
+| Size | About 106 KB |
 | Permission | Network only |
 | Language | Indonesia, English, or the same as the phone |
 | Internet | Not needed. It talks only to the Pi. |
@@ -144,6 +144,7 @@ A static IP address for the Pi is best, because the app remembers it.
 | Motor running > 0:12:30 | Longer than this: it was already running when Node-RED started. |
 | Motor running, without a time | Node-RED does not say the time, or it did not hear the socket for 10 minutes |
 | Motor stopped | The motor is not running |
+| Motor: not known | The socket did not say its current yet |
 | Power, Current, Voltage, Energy | Only sockets with a meter |
 | 0:10:00 beside Details | The timer inside a socket, while it runs. "< 0:10:00" means that the status is old, so there is less time left. |
 | Timer not known | Only the light with a timer: Node-RED does not answer |

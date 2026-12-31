@@ -45,7 +45,51 @@ Version **1.0.8** (31 December 2026) · [Change log](CHANGELOG.md) · [MIT Licen
 
 *Click a picture to see it in full size. The pictures use pretend devices.*
 
-**On this page:** [About](#about) · [What you need](#what-you-need) · [Install](#install) · [Cards](#cards) · [Pump](#pump) · [Light with a timer and bypass](#light-with-a-timer-and-bypass) · [Settings](#settings) · [If it does not connect](#if-it-does-not-connect) · [Safety](#safety) · [Versions](#versions) · [Code](#code) · [Contributors](#contributors) · [License](#license)
+**On this page:** [Features](#features) · [About](#about) · [What you need](#what-you-need) · [Install](#install) · [Cards](#cards) · [Pump](#pump) · [Light with a timer and bypass](#light-with-a-timer-and-bypass) · [Settings](#settings) · [If it does not connect](#if-it-does-not-connect) · [Safety](#safety) · [Versions](#versions) · [Code](#code) · [Contributors](#contributors) · [License](#license)
+
+## Features
+
+**Cards**
+
+- One card for each Zigbee switch and socket. New devices with a switch get a card by themselves.
+- Turn things on and off. A switch changes only after the device says so.
+- Power, current, voltage and energy of sockets with a meter.
+- The time left of the timer inside a socket, while it runs.
+- "No answer" on the card if a device does not react.
+- Details: everything the device tells, with the signal and the last update. These two can be on the cards, too.
+- The last known status shows at once when you open the app.
+
+**Pump**
+
+- How long the motor is running, measured by the Pi, also while the app is closed.
+- The whole card is orange after 30 minutes, and deep red after 1 hour.
+
+**Light with a timer**
+
+- The time left until the Pi turns the light off.
+- Swipe its card for bypass: the light stays on for 45 minutes. After the first minute, a swipe turns it off.
+- The color of the card shows the state: black, white, orange or green. A message says what the light really did.
+
+**Look**
+
+- Hold a card to move it, and put all cards back with one tap.
+- The cards fill the display, or are only as high as needed.
+- Always in portrait. A tablet shows two columns.
+- Works with big letters on the phone.
+- A soft green light when you pull past the end of the page.
+- English and Indonesian, or the same as the phone.
+
+**Connection and safety**
+
+- Connects through SSH, and connects again by itself.
+- Ping checks if the Pi answers and if SSH is open.
+- Tap the address above the cards to see the name of the Pi.
+- Clear messages on one line that say what is wrong.
+- Signs in with its own key. The password is saved encrypted, or not at all if you like.
+- Signs in again by itself after a write-protected Pi restarts, if the password is kept.
+- Warns if another computer answers at the address of the Pi.
+- Lock protects all settings against changes by accident.
+- Works without internet, and has no ads, tracking or accounts. The only permission is the network.
 
 ## About
 

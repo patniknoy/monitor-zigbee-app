@@ -122,6 +122,7 @@ A static IP address for the Pi is best, because the app remembers it.
 
 | On the card | Meaning |
 |---|---|
+| Open Settings to sign in | Nobody signed in on this phone yet |
 | Connecting to 192.168.1.10 | The cards are a little gray and show the last known status. The switches do not react yet. |
 | Connected to 192.168.1.10 | Above the cards. Tap it to see the name of the Pi, and again for the address. |
 | A red text there | No connection for 10 seconds. It keeps trying. See [If it does not connect](#if-it-does-not-connect). |
@@ -131,6 +132,7 @@ A static IP address for the Pi is best, because the app remembers it.
 | Details | Everything the device tells, with the signal and the last update |
 | OFF in 0:08:12 | Only the light with a timer: the Pi turns the light off after this time. |
 | Bypass 0:44:10 | The same, in the 45 minutes mode |
+| Trying to turn OFF again | The time is over, but the light did not turn off yet. The Pi tries again. |
 | Motor running, Motor stopped | Only Pump socket. It runs above 1 A. |
 | Power, Current, Voltage, Energy | Only sockets with a meter |
 | 0:10:00 beside Details | The timer inside a socket, while it runs. "< 0:10:00" means that the status is old, so there is less time left. |
@@ -144,7 +146,7 @@ A static IP address for the Pi is best, because the app remembers it.
 | Heard 2 min ago | When the device last said something, while the app was open |
 | Last saved status | Mosquitto had this status. The device said nothing yet since the app opened. |
 
-**To move a card,** hold it for half a second, anywhere on the card, until it gets a white border. Then move it. It floats below your finger, and the other cards flow aside. Holding a switch this way does not turn it on or off. The app remembers the order, and new devices come at the end. **To put all cards back,** tap the round arrow at the top right, or the small one in Settings. They are only there after a move.
+**To move a card,** hold it for half a second, anywhere on the card, until it gets a white border. Then move it. It floats below your finger, and the other cards flow aside. Holding a switch this way does not turn it on or off. The app remembers the order, and new devices come at the end. **To put all cards back,** tap the round arrow at the top right, or the small one in Settings. They are only there after a move. The message "Cards are back in the usual order" shows that it worked.
 
 **At the end of the page** a soft green light shows below your finger when you pull further, on the cards and in Settings.
 
@@ -182,6 +184,9 @@ While you swipe, the card says **Swipe further** and then **Release**. After tha
 | Bathroom is still ON | The swipe did not turn it off |
 | Bathroom: no answer | The light did not answer |
 | Node-RED does not answer | The swipe did not reach the Pi |
+| Type the bypass key in Settings | There is no key yet. Nothing was sent. |
+| The bypass key is wrong | Type the key that Node-RED expects, in Settings |
+| Node-RED has no light timer | Node-RED works, but does not know the address of the button |
 
 The normal switch always works.
 
@@ -246,6 +251,8 @@ At the bottom is the version, such as "DTA build 1.0.6 Thursday, 31 December 202
 | Connected, the bypass key is wrong | Type the key that Node-RED expects |
 | Connected, bypass key not checked | Node-RED does not answer. Only the swipe and the timer of the light need it. |
 | Connected, but the password is not kept | This phone cannot encrypt it |
+| Connected, but the key is not kept | The same, for the bypass key |
+| Fill in the address, user and topic | One of these three is empty |
 | Another computer answers here | Go on only if you installed the Pi again or replaced it |
 
 ## Safety

@@ -2,7 +2,7 @@
 
 Shows and switches your Zigbee devices from an Android phone. It works with Zigbee2MQTT on a Raspberry Pi.
 
-Version **1.0.7** (31 December 2026) · [Change log](CHANGELOG.md) · [MIT License](LICENSE)
+Version **1.0.8** (31 December 2026) · [Change log](CHANGELOG.md) · [MIT License](LICENSE)
 
 <p align="center">
 <img src="docs/cards.png" width="24%" alt="The cards, with the light on">
@@ -49,7 +49,7 @@ Version **1.0.7** (31 December 2026) · [Change log](CHANGELOG.md) · [MIT Licen
 
 ## About
 
-Monitor Zigbee is a small Android app with one card for each Zigbee switch and socket. It shows what is on and the power readings, and it turns things on and off. It can also show the timer of one light, and start a longer time for it with a swipe. For a pump it shows how long the motor is running, and warns if that is too long. Hold a card to move it to another place.
+Monitor Zigbee is a small Android app with one card for each Zigbee switch and socket. It shows what is on and the power readings, and it turns things on and off. It can also show the timer of one light, and start a longer time for it with a swipe. For a pump it shows how long the motor is running, and its card gets another color if that is too long. Hold a card to move it to another place.
 
 | | |
 |---|---|
@@ -61,9 +61,9 @@ Monitor Zigbee is a small Android app with one card for each Zigbee switch and s
 | Language | Indonesia, English, or the same as the phone |
 | Internet | Not needed. It talks only to the Pi. |
 | Ads, tracking, accounts, Google services | None |
-| Runs in the background | No. It is connected only while it is on the screen, and 10 seconds longer. |
+| Runs in the background | No. It is connected only while it is on the screen, and 10 seconds longer. The screen turns off after the normal time of the phone. |
 | Made by | DTA and Claude: [who did what](#contributors) |
-| Working time | About 8.5 hours until version 1.0.7: [how it was measured](#contributors) |
+| Working time | About 9 hours until version 1.0.8: [how it was measured](#contributors) |
 | License | MIT |
 
 **The idea behind it**
@@ -139,8 +139,8 @@ A static IP address for the Pi is best, because the app remembers it.
 | Bypass 0:44:10 | The same, in the 45 minutes mode |
 | Trying to turn OFF again | The time is over, but the light did not turn off yet. The Pi tries again. |
 | Motor running 0:12:30 | Only Pump socket: how long the motor is running now. It runs above 1 A. |
-| The same in orange | It is running for more than 30 minutes |
-| The same in red | It is running for more than 1 hour |
+| The whole card in orange | The motor is running for more than 30 minutes |
+| The whole card in deep red | The motor is running for more than 1 hour |
 | Motor running > 0:12:30 | Longer than this: it was already running when Node-RED started. |
 | Motor running, without a time | Node-RED does not say the time, or it did not hear the socket for 10 minutes |
 | Motor stopped | The motor is not running |
@@ -170,9 +170,9 @@ New devices with a switch get a card by themselves. The app stays in portrait. A
 <img src="docs/pump-30-minutes.png" width="300" alt="The pump runs for more than 30 minutes">
 <img src="docs/pump-1-hour.png" width="300" alt="The pump runs for more than 1 hour">
 
-*The pump is running for more than 30 minutes, and for more than 1 hour. Before that it is green, as in the other pictures.*
+*The pump is running for more than 30 minutes, and for more than 1 hour. Before that the card is black with a green motor, as in the other pictures.*
 
-The card of the pump shows how long the motor is running. Orange and red are the warning. It is only on the card, so you see it when you open the app. The app sends no notification.
+The card of the pump shows how long the motor is running. The color of the whole card is the warning: orange after 30 minutes, and deep red after 1 hour. The texts and the motor icon are black on it, the Details box is white, and the switch has a dark edge. When the motor stops, the card is black again. You only see it when you open the app, because the app sends no notification.
 
 Node-RED on the Pi measures the time, also while the app is closed. It starts again from zero when Node-RED starts. The app asks at the same address as for the [light with a timer](#light-with-a-timer-and-bypass). The answer then has one more part:
 
@@ -185,7 +185,7 @@ Node-RED on the Pi measures the time, also while the app is closed. It starts ag
 | `exact` | `false`: it was already running when Node-RED started |
 | `heard` | How long ago the socket said something, in milliseconds |
 
-Without this part, or without Node-RED, everything else works, and the card shows no time. The 30 minutes and the hour are at the top of `Card.java`.
+Without this part, or without Node-RED, everything else works, and the card shows no time. The 30 minutes, the hour and the two colors are at the top of `Card.java`.
 
 ## Light with a timer and bypass
 
@@ -262,7 +262,7 @@ The 45 minutes and the first minute are also at the top of `Bypass.java`, becaus
 | Show signal and last update | On the cards. Off by default, because they are always in Details. |
 | Language | Same as the phone, English or Indonesia |
 
-At the bottom is the version, such as "DTA build 1.0.7 Thursday, 31 December 2026".
+At the bottom is the version, such as "DTA build 1.0.8 Thursday, 31 December 2026".
 
 ## If it does not connect
 
@@ -332,7 +332,7 @@ Plain Java in `app/src/main/java/com/patniknoy/monitorzigbee`. The only library 
 | **DTA** ([patniknoy](https://github.com/patniknoy)) | The idea and the owner of the app. Decides what it does and how it looks: chooses from the drawings, and says when to build. Runs the Raspberry Pi with Zigbee2MQTT and Node-RED, and tests every version on a real phone at home. Found most of the faults in the look. |
 | **[Claude](https://claude.com)**, an AI made by Anthropic | Writes all the code, the tests and the texts in both languages. Makes the drawings, the icons, the README and the change log. Tests every version on emulators with a pretend Pi, and releases it. |
 
-**Working time:** about 8.5 hours together, from the first line of code until version 1.0.7. That was on 30 December 2026 from 20:09 until 02:00 in the night, and on 31 December 2026 from 06:22 until 08:38 and from 09:11 until 09:45 (Jakarta time). It is measured from the times of the changes on GitHub and of the messages. Waiting for builds is included, and the talk before the first line of code is not.
+**Working time:** about 9 hours together, from the first line of code until version 1.0.8. That was on 30 December 2026 from 20:09 until 02:00 in the night, and on 31 December 2026 from 06:22 until 08:38, from 09:11 until 09:45 and from 13:05 until 13:35 (Jakarta time). It is measured from the times of the changes on GitHub and of the messages. Waiting for builds is included, and the talk before the first line of code is not.
 
 ## License
 

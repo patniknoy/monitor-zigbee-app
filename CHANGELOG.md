@@ -2,6 +2,11 @@
 
 The newest version is on top. The app and the release take their version from here.
 
+## 1.0.8
+
+- The warning of the pump is much easier to see: after 30 minutes its whole card is orange, and after 1 hour deep red. Before, only the motor icon, the text and the time changed.
+- On both colors the texts and the motor icon are black, the Details box is white, and the switch has a dark edge, the same as on the card of the light.
+
 ## 1.0.7
 
 - The pump card shows how long the motor is running. The time comes from the Pi, so it is right also if the app was closed.

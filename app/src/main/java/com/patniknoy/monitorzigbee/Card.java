@@ -41,14 +41,15 @@ class Card extends ViewGroup {
     private static final int LINE_COLOR = 0xFF808080;
     private static final int BLACK = 0xFF000000;
     private static final int WHITE = 0xFFFFFFFF; // The light is on, with the normal timer.
-    private static final int ORANGE = 0xFFFFB74D; // Bypass, too early to turn it off.
+    private static final int ORANGE = 0xFFFFB74D; // Bypass, too early to turn it off. Or the pump runs long.
+    private static final int DEEP_RED = 0xFFC62828; // The pump runs very long.
     private static final int LIGHT_GREEN = 0xFFA8EBB8; // Bypass, a swipe turns it off.
     // All in dp.
     static final int LINE = 3;
     private static final int SIDE = 12;
     private static final int MARGIN = 8; // Above and below.
     private static final int HEAD = 24; // The Details box.
-    /** After this the pump is orange, and then red. */
+    /** After this the card of the pump is orange, and then red. */
     private static final long LONG_RUN_MILLIS = 30 * 60_000;
     private static final long VERY_LONG_RUN_MILLIS = 60 * 60_000;
     private static final float TIME = 32; // The size of the time left.
@@ -109,7 +110,7 @@ class Card extends ViewGroup {
     private final int slop;
     private boolean showsMore;
     private boolean lineAtLeft;
-    private int color = BLACK;
+    int color = BLACK; // Of the whole card.
     private float downX;
     private float downY;
     private boolean swipes;
@@ -432,15 +433,21 @@ class Card extends ViewGroup {
     /** Shows the state of now. While it is not connected the card is gray, because it may be old. */
     void show(long now, boolean connected, float bright, Bypass bypass) {
         Device.Switch timed = device.timed();
-        boolean light = timed != null && Boolean.TRUE.equals(device.isOn(timed)); // A light color.
-        int newColor = !light ? BLACK : bypass == null || !bypass.isOn(now) ? WHITE
+        boolean lamp = timed != null && Boolean.TRUE.equals(device.isOn(timed));
+        Boolean runs = motor == null ? null : device.isRunning();
+        boolean yes = Boolean.TRUE.equals(runs);
+        long millis = yes && bypass != null ? bypass.pumpMillis(now) : -1;
+        int newColor = millis >= VERY_LONG_RUN_MILLIS ? DEEP_RED : millis >= LONG_RUN_MILLIS ? ORANGE
+                : !lamp ? BLACK : bypass == null || !bypass.isOn(now) ? WHITE
                 : bypass.waitLeft(now) > 0 ? ORANGE : LIGHT_GREEN;
+        boolean light = newColor != BLACK; // Dark letters on it.
+        boolean red = newColor == DEEP_RED; // All letters black, because gray and red are hard to read on it.
         if (color != newColor) {
             color = newColor;
             invalidate();
         }
         setAlpha(connected ? 1 : bright);
-        int ink = light ? 0xFF111111 : 0xFFF1F3F4;
+        int ink = red ? BLACK : light ? 0xFF111111 : 0xFFF1F3F4;
         for (Label label : texts) {
             label.setTextColor(ink);
         }
@@ -458,15 +465,11 @@ class Card extends ViewGroup {
             switches.get(i).setEnabled(connected);
         }
         if (motor != null) {
-            Boolean runs = device.isRunning();
-            boolean yes = Boolean.TRUE.equals(runs);
-            long millis = yes && bypass != null ? bypass.pumpMillis(now) : -1;
-            int warning = millis >= VERY_LONG_RUN_MILLIS ? RED : millis >= LONG_RUN_MILLIS ? ORANGE : 0;
-            motor.setColorFilter(!yes ? GRAY : warning != 0 ? warning : SwitchView.GREEN);
+            motor.setColorFilter(light ? ink : yes ? SwitchView.GREEN : GRAY); // The card has the warning.
             running.show(runs == null ? t("Motor: not known", "Motor: belum diketahui") : yes ? t("Motor running", "Motor berjalan") : t("Motor stopped", "Motor berhenti"));
-            running.setTextColor(!yes ? GRAY : warning != 0 ? warning : TEAL);
+            running.setTextColor(light ? ink : yes ? TEAL : GRAY);
             ran.show(millis < 0 ? "" : bypass.pumpText(now));
-            ran.setTextColor(warning != 0 ? warning : TEAL);
+            ran.setTextColor(light ? ink : TEAL);
         }
         if (power != null) {
             power.show(device.reading(t("Power", "Daya"), "power", "W"));
@@ -478,7 +481,7 @@ class Card extends ViewGroup {
             boolean known = bypass != null && bypass.isKnown(now);
             // What a swipe does, also in words.
             advice.show(swipeText != null ? swipeText : !known ? t("Timer not known", "Timer belum diketahui")
-                    : !bypass.isOn(now) || !light ? t("Swipe for bypass", "Geser untuk bypass")
+                    : !bypass.isOn(now) || !lamp ? t("Swipe for bypass", "Geser untuk bypass")
                     : bypass.waitLeft(now) > 0 ? t("Wait ", "Tunggu ") + (bypass.waitLeft(now) + 999) / 1000
                     + t(" seconds", " detik") : t("Swipe to turn OFF", "Geser untuk mematikan"));
             word.show(known ? bypass.word() : "");
@@ -490,13 +493,13 @@ class Card extends ViewGroup {
         note.size(countdown != null && !device.silent ? 20 : 14);
         note.show(device.silent ? t("No answer", "Tak menjawab") : countdown != null ? countdown
                 : unknown ? t("No status yet", "Tanpa status") : "");
-        note.setTextColor(device.silent ? light ? RED_ON_LIGHT : RED
+        note.setTextColor(red ? ink : device.silent ? light ? RED_ON_LIGHT : RED
                 : countdown != null ? light ? TEAL_ON_LIGHT : TEAL : GRAY);
         if (showsMore) {
             more.left.show(device.heardText(now));
             more.right.show(device.state.has("linkquality") ? t("Signal ", "Sinyal ") + device.state.opt("linkquality") : "");
-            more.left.setTextColor(light ? 0xFF44484C : GRAY);
-            more.right.setTextColor(light ? 0xFF44484C : GRAY);
+            more.left.setTextColor(red ? ink : light ? 0xFF44484C : GRAY);
+            more.right.setTextColor(red ? ink : light ? 0xFF44484C : GRAY);
         }
     }
 }

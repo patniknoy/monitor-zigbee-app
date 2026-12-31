@@ -161,17 +161,12 @@ def icon_above():
 
 
 def pump_is_orange():
-    """The pretend pump runs for more than 30 minutes, so its icon, text and time are orange."""
-    raw = subprocess.run(["adb", "exec-out", "screencap"], capture_output=True).stdout
-    w, h = int.from_bytes(raw[:4], "little"), int.from_bytes(raw[4:8], "little")
-    start = len(raw) - w * h * 4
-    count = [0, 0]
-    top = round((places(5)[1] + 18) * DP)
-    for y in range(top, min(h, top + round(40 * DP))):
-        for x in range(w):
-            if tuple(raw[start + (y * w + x) * 4:start + (y * w + x) * 4 + 3]) == (255, 183, 77):
-                count[x * 2 // w] += 1
-    return min(count) > 50  # The words at the left, and the time at the right.
+    """The pretend pump runs for more than 30 minutes, so its whole card is orange, and no other card."""
+    def orange(card):
+        title, switch = places(card)
+        return [seen(3, 9, y, [(255, 183, 77)]) and seen(WIDE - 9, WIDE - 3, y, [(255, 183, 77)])
+                for y in (title, switch, switch + 30)]
+    return all(orange(5)) and not any(orange(4))
 
 
 def open_settings():

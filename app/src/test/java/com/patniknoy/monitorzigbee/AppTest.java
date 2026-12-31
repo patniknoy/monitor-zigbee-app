@@ -976,7 +976,7 @@ public class AppTest {
         assertFalse(bypass.isKnown(140_000));
     }
 
-    /** The Pi says since when the pump runs. After 30 minutes it is orange, and after an hour red. */
+    /** The Pi says since when the pump runs. After 30 minutes its card is orange, and after an hour red. */
     @Test
     public void thePumpWarnsAfterALongTime() throws Exception {
         MainActivity activity = filled();
@@ -986,23 +986,37 @@ public class AppTest {
         collect(page, cards);
         Card pump = cards.get(5);
         int high = pump.getHeight();
-        Object[][] steps = {{0L, "0:00:00", 0xFF2BD49A}, {1_799_000L, "0:29:59", 0xFF2BD49A},
-                {1_800_000L, "0:30:00", 0xFFFFB74D}, {3_599_000L, "0:59:59", 0xFFFFB74D},
-                {3_600_000L, "1:00:00", 0xFFFF8A80}, {36_610_000L, "10:10:10", 0xFFFF8A80}};
+        Object[][] steps = {{0L, "0:00:00", 0xFF2BD49A, 0xFF000000}, {1_799_000L, "0:29:59", 0xFF2BD49A, 0xFF000000},
+                {1_800_000L, "0:30:00", 0xFF111111, 0xFFFFB74D}, {3_599_000L, "0:59:59", 0xFF111111, 0xFFFFB74D},
+                {3_600_000L, "1:00:00", 0xFF000000, 0xFFC62828}, {36_610_000L, "10:10:10", 0xFF000000, 0xFFC62828}};
         for (Object[] step : steps) {
             bypass(activity, "off", 0, PUMP.replace("750000", step[0].toString()));
             draw2(activity);
             assertEquals(step[1], label(pump, step[1].toString()).getText().toString());
             assertEquals(step[2], label(pump, step[1].toString()).getCurrentTextColor());
             assertEquals(step[2], label(pump, "Motor running").getCurrentTextColor());
+            assertEquals(step[3], pump.color);
+            assertEquals(0xFF000000, cards.get(4).color); // Only this card.
             assertEquals(high, pump.getHeight()); // Nothing moves.
             checkCards(page);
         }
+        // On red everything is black, also what is red or gray on other cards.
+        pump.choose(true);
+        pump.device.silent = true;
+        activity.tick(SystemClock.elapsedRealtime());
+        draw2(activity);
+        for (String text : new String[] {"No answer", "Pump socket", "Power", "Signal"}) {
+            assertEquals(text, 0xFF000000, label(pump, text).getCurrentTextColor());
+        }
+        checkLetters(page);
+        pump.device.silent = false;
+        pump.choose(false);
         // It counts by itself until the next answer.
         bypass(activity, "off", 0, PUMP.replace("750000", "1799000"));
         ShadowLooper.idleMainLooper(2, TimeUnit.SECONDS);
         activity.tick(SystemClock.elapsedRealtime());
-        assertEquals(0xFFFFB74D, label(pump, "0:30:01").getCurrentTextColor());
+        assertEquals(0xFF111111, label(pump, "0:30:01").getCurrentTextColor());
+        assertEquals(0xFFFFB74D, pump.color);
         // It already ran when Node-RED started.
         bypass(activity, "off", 0, PUMP.replace("exact\":true", "exact\":false"));
         assertEquals("> 0:12:30", label(pump, "0:12:30").getText().toString());
@@ -1012,12 +1026,14 @@ public class AppTest {
             bypass(activity, "off", 0, unsure);
             assertEquals(null, label(pump, "0:"));
             assertEquals(0xFF2BD49A, label(pump, "Motor running").getCurrentTextColor());
+            assertEquals(0xFF000000, pump.color);
         }
         // The socket says at once that it stopped.
         bypass(activity, "off", 0, PUMP.replace("750000", "9000000"));
         activity.onMessage("zigbee2mqtt/Pump socket", "{\"current\":0.01}", false);
         assertEquals(null, label(pump, "2:30"));
         assertEquals(0xFF9AA0A6, label(pump, "Motor stopped").getCurrentTextColor());
+        assertEquals(0xFF000000, pump.color);
         draw2(activity);
         assertEquals(high, pump.getHeight());
     }

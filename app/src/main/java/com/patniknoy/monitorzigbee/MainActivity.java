@@ -354,9 +354,13 @@ public class MainActivity extends Activity implements Link.Listener, Card.Listen
                     if (card.device.name.equals(name)) {
                         Device.Switch timed = card.device.timed();
                         Boolean before = timed == null ? null : card.device.isOn(timed);
+                        Boolean ran = card.device.isMotor() ? card.device.isRunning() : null;
                         card.device.update(text, retained, now);
                         if (timed != null && bypass != null) {
                             bypass.light(card.device.isOn(timed), before);
+                        }
+                        if (card.device.isMotor() && bypass != null) {
+                            bypass.change(card.device.isRunning(), ran);
                         }
                         show(card, now);
                     }
@@ -398,6 +402,8 @@ public class MainActivity extends Activity implements Link.Listener, Card.Listen
         for (Card card : board.cards()) {
             if (card.device.timed() != null && bypass != null) {
                 bypass.light(card.device.isOn(card.device.timed()), null);
+                bypass.start();
+            } else if (card.device.isMotor() && bypass != null) {
                 bypass.start();
             }
         }

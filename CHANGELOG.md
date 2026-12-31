@@ -2,6 +2,12 @@
 
 The newest version is on top. The app and the release take their version from here.
 
+## 1.0.7
+
+- The pump card shows how long the motor is running. The time comes from the Pi, so it is right also if the app was closed.
+- A warning on that card: after 30 minutes the motor icon, the text and the time are orange, and after 1 hour they are red.
+- The Pi is asked for that time at once when the pump starts or stops, and again after 2 seconds.
+
 ## 1.0.6
 
 - After you move a card, a round arrow shows at the top right, as big as the settings icon. Tap it, and the cards glide back to the usual order.

@@ -48,6 +48,9 @@ class Card extends ViewGroup {
     private static final int SIDE = 12;
     private static final int MARGIN = 8; // Above and below.
     private static final int HEAD = 24; // The Details box.
+    /** After this the pump is orange, and then red. */
+    private static final long LONG_RUN_MILLIS = 30 * 60_000;
+    private static final long VERY_LONG_RUN_MILLIS = 60 * 60_000;
     private static final float TIME = 32; // The size of the time left.
     /** How far to swipe. */
     private static final int SWIPE = 90;
@@ -93,6 +96,7 @@ class Card extends ViewGroup {
     private final Label details;
     private ImageView motor;
     private Label running;
+    private Label ran;
     private Label power;
     private Label current;
     private Label voltage;
@@ -150,7 +154,8 @@ class Card extends ViewGroup {
         }
         if (device.isMotor()) {
             running = add(new Label(context, Label.LEFT, 15).bold());
-            lines.add(new Line(running, null, add(new Label(context, Label.RIGHT, 15))));
+            ran = add(new Label(context, Label.RIGHT, 20).bold().steady()); // Since when it runs, from the Pi.
+            lines.add(new Line(running, null, ran));
         }
         if (device.hasMeter) {
             power = text(Label.LEFT, 14);
@@ -455,9 +460,13 @@ class Card extends ViewGroup {
         if (motor != null) {
             Boolean runs = device.isRunning();
             boolean yes = Boolean.TRUE.equals(runs);
-            motor.setColorFilter(yes ? SwitchView.GREEN : GRAY);
+            long millis = yes && bypass != null ? bypass.pumpMillis(now) : -1;
+            int warning = millis >= VERY_LONG_RUN_MILLIS ? RED : millis >= LONG_RUN_MILLIS ? ORANGE : 0;
+            motor.setColorFilter(!yes ? GRAY : warning != 0 ? warning : SwitchView.GREEN);
             running.show(runs == null ? t("Motor: not known", "Motor: belum diketahui") : yes ? t("Motor running", "Motor berjalan") : t("Motor stopped", "Motor berhenti"));
-            running.setTextColor(yes ? TEAL : GRAY);
+            running.setTextColor(!yes ? GRAY : warning != 0 ? warning : TEAL);
+            ran.show(millis < 0 ? "" : bypass.pumpText(now));
+            ran.setTextColor(warning != 0 ? warning : TEAL);
         }
         if (power != null) {
             power.show(device.reading(t("Power", "Daya"), "power", "W"));

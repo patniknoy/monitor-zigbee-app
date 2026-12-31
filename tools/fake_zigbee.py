@@ -50,6 +50,7 @@ STATES = {
 
 KEY = "Test1234"  # Only for these tests.
 bypass_end = 0
+STARTED = time.time()  # The pump runs 32 minutes longer.
 
 
 class NodeRed(http.server.BaseHTTPRequestHandler):
@@ -65,6 +66,7 @@ class NodeRed(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         left = max(0, round((bypass_end - time.time()) * 1000))
         data = {"mode": "bypass" if left else "off", "left": left}
+        data["pump"] = {"running": True, "ran": round((time.time() - STARTED + 1920) * 1000), "exact": True, "heard": 3000}
         if self.headers.get("X-Key"):
             data["key"] = self.headers["X-Key"] == KEY
         self.reply(200, data)

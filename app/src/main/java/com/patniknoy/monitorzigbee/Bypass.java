@@ -43,6 +43,7 @@ class Bypass {
     static final long OFF_ASK_MILLIS = 60_000; // A change of the light comes by itself.
     private static final long PRESSED_ASK_MILLIS = 1500; // Until the light did something.
     private static final long PATIENCE_MILLIS = 40_000; // After this, an answer is too old.
+    private static final long PUMP_HEARD_MILLIS = 10 * 60_000; // The socket said nothing for longer: not sure any more.
     private static final long OFF_PATIENCE_MILLIS = 2 * OFF_ASK_MILLIS + 10_000;
     private static final long JITTER_MILLIS = 400;
     private static final long FIRST_ANSWER_MILLIS = 10_000;
@@ -68,6 +69,9 @@ class Bypass {
     private String mode = "";
     private long end;
     private long answered = -PATIENCE_MILLIS * 2;
+    private boolean pumpRuns; // As far as Node-RED knows since when.
+    private boolean pumpExact; // False: it already ran when Node-RED started.
+    private long pumpStart;
     private volatile boolean pressed; // Waits for what the light does.
     private boolean wasBypass;
     private long pressTime;
@@ -135,7 +139,12 @@ class Bypass {
     /** What Zigbee2MQTT says about the light, and what it said before. After a change the Pi is asked. */
     void light(Boolean on, Boolean before) {
         off = Boolean.FALSE.equals(on);
-        if (before != null && !before.equals(on)) {
+        change(on, before);
+    }
+
+    /** The light went on or off, or the pump started or stopped: then the Pi is asked. */
+    void change(Boolean now, Boolean before) {
+        if (before != null && !before.equals(now)) {
             main.removeCallbacks(ask);
             main.postDelayed(ask, FIRST_ASK_MILLIS);
         }
@@ -162,6 +171,15 @@ class Bypass {
             if (Math.abs(newEnd - end) > JITTER_MILLIS) {
                 end = newEnd;
             }
+            JSONObject pump = json.optJSONObject("pump"); // Only if pump-time.sh was used on the Pi.
+            pumpRuns = pump != null && pump.optBoolean("running") && pump.optLong("heard") < PUMP_HEARD_MILLIS;
+            if (pumpRuns) {
+                pumpExact = pump.optBoolean("exact");
+                long newStart = now - pump.optLong("ran") - trip / 2;
+                if (Math.abs(newStart - pumpStart) > JITTER_MILLIS) {
+                    pumpStart = newStart;
+                }
+            }
             mode = newMode;
             answered = now;
         } catch (JSONException e) {
@@ -177,6 +195,17 @@ class Bypass {
 
     boolean isOn(long now) {
         return isKnown(now) && mode.equals("bypass");
+    }
+
+    /** How long the pump runs, or -1 if the Pi does not say it. */
+    long pumpMillis(long now) {
+        return pumpRuns && isKnown(now) ? Math.max(0, now - pumpStart) : -1;
+    }
+
+    /** That time as a text. With a > it runs longer than that. */
+    String pumpText(long now) {
+        long millis = pumpMillis(now);
+        return millis < 0 ? "" : (pumpExact ? "" : "> ") + Device.clock(millis);
     }
 
     /** How long until a swipe can turn it off, or 0 if it can now. */

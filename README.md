@@ -2,7 +2,7 @@
 
 Shows and switches your Zigbee devices from an Android phone. It works with Zigbee2MQTT on a Raspberry Pi.
 
-Version **1.0.6** (31 December 2026) · [Change log](CHANGELOG.md) · [MIT License](LICENSE)
+Version **1.0.7** (31 December 2026) · [Change log](CHANGELOG.md) · [MIT License](LICENSE)
 
 <p align="center">
 <img src="docs/cards.png" width="24%" alt="The cards, with the light on">
@@ -32,6 +32,11 @@ Version **1.0.6** (31 December 2026) · [Change log](CHANGELOG.md) · [MIT Licen
 </p>
 
 <p align="center">
+<img src="docs/pump-30-minutes.png" width="24%" alt="The pump runs for more than 30 minutes">
+<img src="docs/pump-1-hour.png" width="24%" alt="The pump runs for more than 1 hour">
+</p>
+
+<p align="center">
 <img src="docs/settings.png" width="24%" alt="Settings">
 <img src="docs/settings-moved.png" width="24%" alt="Settings after moving a card">
 <img src="docs/settings-locked.png" width="24%" alt="Settings while locked">
@@ -40,11 +45,11 @@ Version **1.0.6** (31 December 2026) · [Change log](CHANGELOG.md) · [MIT Licen
 
 *Click a picture to see it in full size. The pictures use pretend devices.*
 
-**On this page:** [About](#about) · [What you need](#what-you-need) · [Install](#install) · [Cards](#cards) · [Light with a timer and bypass](#light-with-a-timer-and-bypass) · [Settings](#settings) · [If it does not connect](#if-it-does-not-connect) · [Safety](#safety) · [Versions](#versions) · [Code](#code) · [Contributors](#contributors) · [License](#license)
+**On this page:** [About](#about) · [What you need](#what-you-need) · [Install](#install) · [Cards](#cards) · [Pump](#pump) · [Light with a timer and bypass](#light-with-a-timer-and-bypass) · [Settings](#settings) · [If it does not connect](#if-it-does-not-connect) · [Safety](#safety) · [Versions](#versions) · [Code](#code) · [Contributors](#contributors) · [License](#license)
 
 ## About
 
-Monitor Zigbee is a small Android app with one card for each Zigbee switch and socket. It shows what is on and the power readings, and it turns things on and off. It can also show the timer of one light, and start a longer time for it with a swipe. Hold a card to move it to another place.
+Monitor Zigbee is a small Android app with one card for each Zigbee switch and socket. It shows what is on and the power readings, and it turns things on and off. It can also show the timer of one light, and start a longer time for it with a swipe. For a pump it shows how long the motor is running, and warns if that is too long. Hold a card to move it to another place.
 
 | | |
 |---|---|
@@ -58,7 +63,7 @@ Monitor Zigbee is a small Android app with one card for each Zigbee switch and s
 | Ads, tracking, accounts, Google services | None |
 | Runs in the background | No. It is connected only while it is on the screen, and 10 seconds longer. |
 | Made by | DTA and Claude: [who did what](#contributors) |
-| Working time | About 7.5 hours until version 1.0.6: [how it was measured](#contributors) |
+| Working time | About 8.5 hours until version 1.0.7: [how it was measured](#contributors) |
 | License | MIT |
 
 **The idea behind it**
@@ -89,7 +94,7 @@ Monitor Zigbee is a small Android app with one card for each Zigbee switch and s
 | Zigbee2MQTT | A version that publishes `bridge/devices`, so 1.17 or newer | 2.14.1 |
 | Mosquitto, or another MQTT broker | MQTT 3.1.1, port 1883. It must accept connections from the Pi itself without a password. | |
 | OpenSSH server on the Pi | 5.9 or newer, port 22, with TCP forwarding allowed (this is normal) | |
-| Node-RED | Only for the [light with a timer](#light-with-a-timer-and-bypass). Port 1880. | 4.1.20 |
+| Node-RED | Only for the [light with a timer](#light-with-a-timer-and-bypass) and the time of the [pump](#pump). Port 1880. | 4.1.20 |
 
 A static IP address for the Pi is best, because the app remembers it.
 
@@ -133,7 +138,12 @@ A static IP address for the Pi is best, because the app remembers it.
 | OFF in 0:08:12 | Only the light with a timer: the Pi turns the light off after this time. |
 | Bypass 0:44:10 | The same, in the 45 minutes mode |
 | Trying to turn OFF again | The time is over, but the light did not turn off yet. The Pi tries again. |
-| Motor running, Motor stopped | Only Pump socket. It runs above 1 A. |
+| Motor running 0:12:30 | Only Pump socket: how long the motor is running now. It runs above 1 A. |
+| The same in orange | It is running for more than 30 minutes |
+| The same in red | It is running for more than 1 hour |
+| Motor running > 0:12:30 | Longer than this: it was already running when Node-RED started. |
+| Motor running, without a time | Node-RED does not say the time, or it did not hear the socket for 10 minutes |
+| Motor stopped | The motor is not running |
 | Power, Current, Voltage, Energy | Only sockets with a meter |
 | 0:10:00 beside Details | The timer inside a socket, while it runs. "< 0:10:00" means that the status is old, so there is less time left. |
 | Timer not known | Only the light with a timer: Node-RED does not answer |
@@ -153,6 +163,28 @@ A static IP address for the Pi is best, because the app remembers it.
 The app counts no running times, because it is not always open. Between two answers it only moves the seconds of a countdown.
 
 New devices with a switch get a card by themselves. The app stays in portrait. A tablet shows two columns. The cards share the whole display, and scroll if there are too many. Turn off **Fit cards to the screen** in Settings if you like them small.
+
+## Pump
+
+<img src="docs/pump-30-minutes.png" width="300" alt="The pump runs for more than 30 minutes">
+<img src="docs/pump-1-hour.png" width="300" alt="The pump runs for more than 1 hour">
+
+*The pump is running for more than 30 minutes, and for more than 1 hour. Before that it is green, as in the other pictures.*
+
+The card of the pump shows how long the motor is running. Orange and red are the warning. It is only on the card, so you see it when you open the app. The app sends no notification.
+
+Node-RED on the Pi measures the time, also while the app is closed. It starts again from zero when Node-RED starts. The app asks at the same address as for the [light with a timer](#light-with-a-timer-and-bypass). The answer then has one more part:
+
+`"pump":{"running":true,"ran":750000,"exact":true,"heard":4000}`
+
+| Part | Meaning |
+|---|---|
+| `running` | If the motor is running |
+| `ran` | How long, in milliseconds |
+| `exact` | `false`: it was already running when Node-RED started |
+| `heard` | How long ago the socket said something, in milliseconds |
+
+Without this part, or without Node-RED, everything else works, and the card shows no time. The 30 minutes and the hour are at the top of `Card.java`.
 
 ## Light with a timer and bypass
 
@@ -197,7 +229,7 @@ The normal switch always works.
 | `GET /light-timer` | `{"mode":"countdown","left":527000}`: the mode and the time left in milliseconds. The mode is `off`, `countdown`, `retry`, `bypass` or `unknown`. With a key in the header `X-Key` it also says `"key":true` or `false`. |
 | `POST /light-timer/button` | Needs the right key in `X-Key`. Starts the bypass, or turns the light off after the first minute. |
 
-The app asks when it opens, at once when the light goes on or off and again after 2 seconds, after a swipe, and otherwise every 15 seconds while the light is on, or every 60 seconds while it is off. The phone only moves the seconds between two answers. The first minute is not in the answer: the app works it out from the time left.
+The app asks when it opens, at once when the light goes on or off or the pump starts or stops, and again after 2 seconds, after a swipe, and otherwise every 15 seconds while the light is on, or every 60 seconds while it is off. The phone only moves the seconds between two answers. The first minute is not in the answer: the app works it out from the time left.
 
 The 45 minutes and the first minute are also at the top of `Bypass.java`, because orange and green depend on them. Change them there if you change them in Node-RED.
 
@@ -229,7 +261,7 @@ The 45 minutes and the first minute are also at the top of `Bypass.java`, becaus
 | Show signal and last update | On the cards. Off by default, because they are always in Details. |
 | Language | Same as the phone, English or Indonesia |
 
-At the bottom is the version, such as "DTA build 1.0.6 Thursday, 31 December 2026".
+At the bottom is the version, such as "DTA build 1.0.7 Thursday, 31 December 2026".
 
 ## If it does not connect
 
@@ -249,7 +281,7 @@ At the bottom is the version, such as "DTA build 1.0.6 Thursday, 31 December 202
 | Not sent: no connection | The press did not reach the Pi. Wait for "Connected" and press again. |
 | The name of the Pi is not known | Only the address can be shown. Type the password again and press Save and connect, so that the app can ask the name. |
 | Connected, the bypass key is wrong | Type the key that Node-RED expects |
-| Connected, bypass key not checked | Node-RED does not answer. Only the swipe and the timer of the light need it. |
+| Connected, bypass key not checked | Node-RED does not answer. Only the swipe, the timer of the light and the time of the pump need it. |
 | Connected, but the password is not kept | This phone cannot encrypt it |
 | Connected, but the key is not kept | The same, for the bypass key |
 | Fill in the address, user and topic | One of these three is empty |
@@ -286,7 +318,7 @@ Plain Java in `app/src/main/java/com/patniknoy/monitorzigbee`. The only library 
 | `Link` | Stays connected |
 | `Ssh`, `Mqtt` | The tunnel to the Pi, and the language of Mosquitto |
 | `SettingsActivity`, `Store`, `Vault` | Settings, what is saved, and the encryption of the password |
-| `Bypass` | The timer and the 45 minutes of the bathroom, through Node-RED |
+| `Bypass` | The timer and the 45 minutes of the bathroom, and the time of the pump, through Node-RED |
 | `ic_settings`, `ic_reset`, `ic_motor` | The icons, in `app/src/main/res/drawable` |
 | `T` | The texts in English and Indonesian |
 | `Ping` | The ping button |
@@ -299,7 +331,7 @@ Plain Java in `app/src/main/java/com/patniknoy/monitorzigbee`. The only library 
 | **DTA** ([patniknoy](https://github.com/patniknoy)) | The idea and the owner of the app. Decides what it does and how it looks: chooses from the drawings, and says when to build. Runs the Raspberry Pi with Zigbee2MQTT and Node-RED, and tests every version on a real phone at home. Found most of the faults in the look. |
 | **[Claude](https://claude.com)**, an AI made by Anthropic | Writes all the code, the tests and the texts in both languages. Makes the drawings, the icons, the README and the change log. Tests every version on emulators with a pretend Pi, and releases it. |
 
-**Working time:** about 7.5 hours together, from the first line of code until version 1.0.6. That was on 30 December 2026 from 20:09 until 02:00 in the night, and on 31 December 2026 from 06:22 until 07:55 (Jakarta time). It is measured from the times of the changes on GitHub and of the messages. Waiting for builds is included, and the talk before the first line of code is not.
+**Working time:** about 8.5 hours together, from the first line of code until version 1.0.7. That was on 30 December 2026 from 20:09 until 02:00 in the night, and on 31 December 2026 from 06:22 until 08:38 and from 09:11 until 09:45 (Jakarta time). It is measured from the times of the changes on GitHub and of the messages. Waiting for builds is included, and the talk before the first line of code is not.
 
 ## License
 

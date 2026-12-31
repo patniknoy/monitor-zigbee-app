@@ -571,7 +571,7 @@ public class AppTest {
         activity.onMessage("zigbee2mqtt/Bedroom 1",
                 "{\"state_left\":\"ON\",\"state_right\":\"ON\",\"linkquality\":58}", false);
         activity.bypass = new Bypass(new Store(activity), text -> { });
-        activity.bypass.answer("{\"mode\":\"bypass\",\"left\":2597000}", SystemClock.elapsedRealtime(), 0);
+        activity.bypass.answer("{\"mode\":\"bypass\",\"left\":2597000," + PUMP + "}", SystemClock.elapsedRealtime(), 0);
         activity.tick(SystemClock.elapsedRealtime());
         return activity;
     }
@@ -700,6 +700,11 @@ public class AppTest {
         bypass(activity, "off", 0);
         draw(page, 1080, 2340, "readme-cards-off");
         picture(light, "readme-light-off");
+        bypass(activity, "off", 0, PUMP.replace("750000", "2050000"));
+        draw(page, 1080, 2340, "readme-pump-30-minutes");
+        bypass(activity, "off", 0, PUMP.replace("750000", "3765000"));
+        draw(page, 1080, 2340, "readme-pump-1-hour");
+        bypass(activity, "off", 0);
 
         activity.onDetails(cards.get(5).device);
         View window = org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView();
@@ -761,9 +766,15 @@ public class AppTest {
         }
     }
 
+    private static final String PUMP = "\"pump\":{\"running\":true,\"ran\":750000,\"exact\":true,\"heard\":4000}";
+
     private static void bypass(MainActivity activity, String mode, long left) {
+        bypass(activity, mode, left, PUMP);
+    }
+
+    private static void bypass(MainActivity activity, String mode, long left, String pump) {
         long now = SystemClock.elapsedRealtime();
-        activity.bypass.answer("{\"mode\":\"" + mode + "\",\"left\":" + left + "}", now, 0);
+        activity.bypass.answer("{\"mode\":\"" + mode + "\",\"left\":" + left + "," + pump + "}", now, 0);
         activity.tick(now);
     }
 
@@ -963,6 +974,62 @@ public class AppTest {
         bypass.light(false, null);
         assertTrue(bypass.isKnown(60_000)); // It is asked less often.
         assertFalse(bypass.isKnown(140_000));
+    }
+
+    /** The Pi says since when the pump runs. After 30 minutes it is orange, and after an hour red. */
+    @Test
+    public void thePumpWarnsAfterALongTime() throws Exception {
+        MainActivity activity = filled();
+        View page = activity.findViewById(android.R.id.content);
+        draw2(activity);
+        List<Card> cards = new ArrayList<>();
+        collect(page, cards);
+        Card pump = cards.get(5);
+        int high = pump.getHeight();
+        Object[][] steps = {{0L, "0:00:00", 0xFF2BD49A}, {1_799_000L, "0:29:59", 0xFF2BD49A},
+                {1_800_000L, "0:30:00", 0xFFFFB74D}, {3_599_000L, "0:59:59", 0xFFFFB74D},
+                {3_600_000L, "1:00:00", 0xFFFF8A80}, {36_610_000L, "10:10:10", 0xFFFF8A80}};
+        for (Object[] step : steps) {
+            bypass(activity, "off", 0, PUMP.replace("750000", step[0].toString()));
+            draw2(activity);
+            assertEquals(step[1], label(pump, step[1].toString()).getText().toString());
+            assertEquals(step[2], label(pump, step[1].toString()).getCurrentTextColor());
+            assertEquals(step[2], label(pump, "Motor running").getCurrentTextColor());
+            assertEquals(high, pump.getHeight()); // Nothing moves.
+            checkCards(page);
+        }
+        // It counts by itself until the next answer.
+        bypass(activity, "off", 0, PUMP.replace("750000", "1799000"));
+        ShadowLooper.idleMainLooper(2, TimeUnit.SECONDS);
+        activity.tick(SystemClock.elapsedRealtime());
+        assertEquals(0xFFFFB74D, label(pump, "0:30:01").getCurrentTextColor());
+        // It already ran when Node-RED started.
+        bypass(activity, "off", 0, PUMP.replace("exact\":true", "exact\":false"));
+        assertEquals("> 0:12:30", label(pump, "0:12:30").getText().toString());
+        // Not sure: no time, and no warning.
+        for (String unsure : new String[] {PUMP.replace("4000", "700000").replace("750000", "9000000"),
+                "\"pump\":{\"running\":false,\"ran\":0,\"exact\":true,\"heard\":1}", "\"key\":true"}) {
+            bypass(activity, "off", 0, unsure);
+            assertEquals(null, label(pump, "0:"));
+            assertEquals(0xFF2BD49A, label(pump, "Motor running").getCurrentTextColor());
+        }
+        // The socket says at once that it stopped.
+        bypass(activity, "off", 0, PUMP.replace("750000", "9000000"));
+        activity.onMessage("zigbee2mqtt/Pump socket", "{\"current\":0.01}", false);
+        assertEquals(null, label(pump, "2:30"));
+        assertEquals(0xFF9AA0A6, label(pump, "Motor stopped").getCurrentTextColor());
+        draw2(activity);
+        assertEquals(high, pump.getHeight());
+    }
+
+    private static Label label(Card card, String text) {
+        for (int i = 0; i < card.getChildCount(); i++) {
+            View view = card.getChildAt(i);
+            if (view instanceof Label && ((Label) view).getText().toString().contains(text)) {
+                return (Label) view;
+            }
+        }
+        return null;
     }
 
     /** With big letters nothing may stand over something else. */

@@ -105,9 +105,13 @@ adb("install", "-r", sys.argv[1])
 adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
 find("Open Settings to sign in")
 tap("|Settings")
-type_in("|IP address", "10.0.2.2")
-shot("typed")
-tap("Ping|")
+for turn in range(4):  # A new Android starts the screen again soon after its first start: then type again.
+    type_in("|IP address", "10.0.2.2")
+    tap("Ping|")
+    time.sleep(6)
+    if any("SSH open" in words(n) for n in nodes()) and any("10.0.2.2|IP address" in words(n) for n in nodes()):
+        break
+    print("Typing again. In front:", adb("shell", "logcat", "-d", "-s", "ActivityTaskManager:*")[-600:].replace("\n", " / "))
 print("OK: ping says:", words(find("SSH open")).replace("\n", ", "))
 find("Keep password on this phone: On")
 type_in("|Password", os.environ["TEST_PASSWORD"])
@@ -156,6 +160,20 @@ def icon_above():
     return seen(WIDE - 40, WIDE - 10, 47, [(241, 243, 244)])
 
 
+def pump_is_orange():
+    """The pretend pump runs for more than 30 minutes, so its icon, text and time are orange."""
+    raw = subprocess.run(["adb", "exec-out", "screencap"], capture_output=True).stdout
+    w, h = int.from_bytes(raw[:4], "little"), int.from_bytes(raw[4:8], "little")
+    start = len(raw) - w * h * 4
+    count = [0, 0]
+    top = round((places(5)[1] + 18) * DP)
+    for y in range(top, min(h, top + round(40 * DP))):
+        for x in range(w):
+            if tuple(raw[start + (y * w + x) * 4:start + (y * w + x) * 4 + 3]) == (255, 183, 77):
+                count[x * 2 // w] += 1
+    return min(count) > 50  # The words at the left, and the time at the right.
+
+
 def open_settings():
     """The icon stands after the text, so look for it in a picture of the screen."""
     raw = subprocess.run(["adb", "exec-out", "screencap"], capture_output=True).stdout
@@ -168,6 +186,8 @@ def open_settings():
 
 
 
+check("the pump runs for more than 30 minutes: orange", pump_is_orange())
+shot("pump")
 tap_at(60, 47)  # The address: it shows the name.
 shot("hostname")
 tap_at(60, 47)

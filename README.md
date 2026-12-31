@@ -292,7 +292,7 @@ Plain Java in `app/src/main/java/com/patniknoy/monitorzigbee`. The only library 
 | **DTA** ([patniknoy](https://github.com/patniknoy)) | The idea and the owner of the app. Decides what it does and how it looks: chooses from the drawings, and says when to build. Runs the Raspberry Pi with Zigbee2MQTT and Node-RED, and tests every version on a real phone at home. Found most of the faults in the look. |
 | **[Claude](https://claude.com)**, an AI made by Anthropic | Writes all the code, the tests and the texts in both languages. Makes the drawings, the icons, the README and the change log. Tests every version on emulators with a pretend Pi, and releases it. |
 
-**Working time:** about 7.5 hours together, from the first line of code until version 1.0.6. That was on 30 December 2026 from 20:09 until 02:00 in the night, and on 31 December 2026 from 06:22 until 08:00 (Jakarta time). It is measured from the times of the changes on GitHub and of the messages. Waiting for builds is included, and the talk before the first line of code is not.
+**Working time:** about 7.5 hours together, from the first line of code until version 1.0.6. That was on 30 December 2026 from 20:09 until 02:00 in the night, and on 31 December 2026 from 06:22 until 07:55 (Jakarta time). It is measured from the times of the changes on GitHub and of the messages. Waiting for builds is included, and the talk before the first line of code is not.
 
 ## License
 
